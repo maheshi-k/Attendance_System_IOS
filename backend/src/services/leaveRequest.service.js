@@ -124,6 +124,163 @@ export const getLeaveRequestByID = async (leave_request_id, user) => {
   return result.recordset[0] || null;
 };
 
+export const getLeaveRequestsByEmployeeID = async (emp_id, user) => {
+  const request = new sql.Request();
+
+  request.input("target_emp_id", sql.Int, emp_id);
+  request.input("emp_id", sql.Int, user.emp_id);
+  request.input("role_id", sql.Int, user.role_id);
+
+  const result = await request.query(`
+    SELECT
+      lr.leave_request_id,
+      lr.emp_id,
+      e.emp_code,
+      e.first_name,
+      e.last_name,
+
+      lr.leave_type_id,
+      lt.leave_type_name,
+
+      lr.start_date,
+      lr.end_date,
+      lr.total_days,
+      lr.reason,
+      lr.status,
+
+      lr.action_by,
+      approver.first_name AS action_by_first_name,
+      approver.last_name AS action_by_last_name,
+
+      lr.action_at,
+      lr.comment,
+      lr.created_at,
+      lr.updated_at
+
+    FROM LEAVE_Request lr
+
+    INNER JOIN EMP_Emp e
+      ON lr.emp_id = e.emp_id
+
+    INNER JOIN LEAVE_LeaveType lt
+      ON lr.leave_type_id = lt.leave_type_id
+
+    LEFT JOIN EMP_Emp approver
+      ON lr.action_by = approver.emp_id
+
+    WHERE
+      lr.emp_id = @target_emp_id
+      AND
+      (
+        @role_id = 1
+        OR
+        lr.emp_id = @emp_id
+        OR
+        (
+          @role_id = 2
+          AND e.supervisor_id = @emp_id
+        )
+      )
+
+    ORDER BY lr.created_at DESC;
+  `);
+
+  return result.recordset;
+};
+
+export const getCurrentMonthLeaveSummary = async (user, employeeId = null) => {
+  const request = new sql.Request();
+
+  request.input("emp_id", sql.Int, user.emp_id);
+  request.input("role_id", sql.Int, user.role_id);
+  request.input("target_emp_id", sql.Int, employeeId);
+
+  const result = await request.query(`
+    SELECT
+      COUNT(*) AS total,
+      SUM(CASE WHEN LOWER(lr.status) = 'pending' THEN 1 ELSE 0 END) AS pending,
+      SUM(CASE WHEN LOWER(lr.status) = 'approved' THEN 1 ELSE 0 END) AS approved,
+      SUM(CASE WHEN LOWER(lr.status) = 'rejected' THEN 1 ELSE 0 END) AS rejected
+    FROM LEAVE_Request lr
+
+    INNER JOIN EMP_Emp e
+      ON lr.emp_id = e.emp_id
+
+    WHERE
+      (
+        @role_id = 1
+        OR
+        lr.emp_id = @emp_id
+        OR
+        (
+          @role_id = 2
+          AND e.supervisor_id = @emp_id
+        )
+      )
+      AND
+      (
+        @target_emp_id IS NULL
+        OR lr.emp_id = @target_emp_id
+      );
+  `);
+
+  const summary = result.recordset[0] ?? {};
+
+  return {
+    total: Number(summary.total ?? 0),
+    pending: Number(summary.pending ?? 0),
+    approved: Number(summary.approved ?? 0),
+    rejected: Number(summary.rejected ?? 0),
+  };
+};
+
+export const getEmployeesOnLeaveToday = async (user, employeeId = null) => {
+  const request = new sql.Request();
+
+  request.input("emp_id", sql.Int, user.emp_id);
+  request.input("role_id", sql.Int, user.role_id);
+  request.input("target_emp_id", sql.Int, employeeId);
+
+  const result = await request.query(`
+    SELECT
+      lr.leave_request_id,
+      lr.emp_id,
+      e.emp_code,
+      e.first_name,
+      e.last_name,
+      lt.leave_type_name,
+      lr.start_date,
+      lr.end_date
+    FROM LEAVE_Request lr
+
+    INNER JOIN EMP_Emp e
+      ON lr.emp_id = e.emp_id
+
+    INNER JOIN LEAVE_LeaveType lt
+      ON lr.leave_type_id = lt.leave_type_id
+
+    WHERE
+      LOWER(lr.status) = 'approved'
+      AND CAST(lr.start_date AS DATE) <= CAST(GETDATE() AS DATE)
+      AND CAST(lr.end_date AS DATE) >= CAST(GETDATE() AS DATE)
+      AND (@target_emp_id IS NULL OR lr.emp_id = @target_emp_id)
+      AND
+      (
+        @role_id = 1
+        OR
+        lr.emp_id = @emp_id
+        OR
+        (
+          @role_id = 2
+          AND e.supervisor_id = @emp_id
+        )
+      )
+    ORDER BY e.first_name, e.last_name;
+  `);
+
+  return result.recordset;
+};
+
 export const createLeaveRequest = async (leaveData, user) => {
   const {
     leave_type_id,

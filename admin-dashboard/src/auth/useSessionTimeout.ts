@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { clearAuthentication } from "./authStorage";
 
-const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000;
+const INACTIVITY_TIMEOUT_MS = 3 * 60 * 60 * 1000;
 
 const SESSION_EXPIRY_KEY = "attendance_session_expiry";
 

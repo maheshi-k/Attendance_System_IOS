@@ -80,6 +80,7 @@ export const changePassword = async (req, res) => {
 export const forgotPassword = async (req, res) => {
   try {
     const { email } = req.body;
+    console.log(email);
 
     if (!email || !email.trim()) {
       return res.status(400).json({

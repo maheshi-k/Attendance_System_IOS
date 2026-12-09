@@ -1,4 +1,4 @@
-import { getAuthToken } from "../utils/authStorage";
+import { authFetch } from "../utils/authFetch";
 
 export type LoginCredentials = {
   email_1: string;
@@ -39,13 +39,12 @@ export const changePassword = async (
   currentPassword: string,
   newPassword: string,
 ) => {
-  const response = await fetch(
+  const response = await authFetch(
     `${import.meta.env.VITE_BASE_URL ?? "/api"}/auth/password`,
     {
       method: "PUT",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${getAuthToken() ?? ""}`,
       },
       body: JSON.stringify({
         current_password: currentPassword,
@@ -53,7 +52,10 @@ export const changePassword = async (
       }),
     },
   );
-  const result = (await response.json()) as { message?: string };
+
+  const result = (await response.json()) as {
+    message?: string;
+  };
 
   if (!response.ok) {
     throw new Error(result.message ?? "Unable to update password");

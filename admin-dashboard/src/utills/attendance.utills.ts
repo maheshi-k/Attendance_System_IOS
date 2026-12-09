@@ -56,11 +56,13 @@ export function formatAttendanceDate(date: string) {
 export function calculateHours(checkIn: string, checkOut: string) {
   const [inHours, inMinutes] = checkIn.split(":").map(Number);
   const [outHours, outMinutes] = checkOut.split(":").map(Number);
+
   const minutes = Math.max(
     0,
     outHours * 60 + outMinutes - inHours * 60 - inMinutes,
   );
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}h ${String(minutes % 60).padStart(2, "0")}m`;
+
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
 export function isToday(dateValue: string) {
@@ -70,19 +72,32 @@ export function isToday(dateValue: string) {
 }
 
 export function formatOpenHours(checkIn: string, now: Date) {
-  const [checkInHours, checkInMinutes] = checkIn.split(":").map(Number);
+  const value = String(checkIn ?? "").trim();
 
-  const checkInTotal = checkInHours * 60 + checkInMinutes;
+  // Supports HH:mm, HH:mm:ss, and SQL datetime strings
+  const match = value.match(/(\d{1,2}):(\d{2})/);
+
+  if (!match) {
+    console.error("Invalid check-in time:", value);
+    return "--";
+  }
+
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+
+  if (hours > 23 || minutes > 59) return "--";
+
+  const checkInTotal = hours * 60 + minutes;
   const currentTotal = now.getHours() * 60 + now.getMinutes();
 
-  const officeClosingTime = OFFICE_CLOSE_HOUR * 60 + OFFICE_CLOSE_MINUTE;
+  const closingTotal = OFFICE_CLOSE_HOUR * 60 + OFFICE_CLOSE_MINUTE;
 
-  const endTotal = Math.min(currentTotal, officeClosingTime);
-  const elapsed = Math.max(0, endTotal - checkInTotal);
+  const elapsed = Math.max(
+    0,
+    Math.min(currentTotal, closingTotal) - checkInTotal,
+  );
 
-  return `${String(Math.floor(elapsed / 60)).padStart(2, "0")}h ${String(
-    elapsed % 60,
-  ).padStart(2, "0")}m`;
+  return `${Math.floor(elapsed / 60)}h ${String(elapsed % 60).padStart(2, "0")}m`;
 }
 
 //Attendance Page related functions

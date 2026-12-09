@@ -1,14 +1,12 @@
 import type { MyProfile } from "../types/employee.types";
-import { getAuthToken } from "../utils/authStorage";
+import { authFetch } from "../utils/authFetch";
 
+// Get employee profile
 export const getMyProfile = async (): Promise<MyProfile> => {
-  const response = await fetch(
+  const response = await authFetch(
     `${import.meta.env.VITE_BASE_URL ?? "/api"}/employees/myprofile`,
     {
       method: "GET",
-      headers: {
-        Authorization: `Bearer ${getAuthToken() ?? ""}`,
-      },
     },
   );
 
@@ -38,6 +36,7 @@ export type UpdateMyProfileData = Pick<
   | "profile_photo"
 > & { profileFile?: File };
 
+// Update employee profile
 export const updateMyProfile = async (
   profile: UpdateMyProfileData,
 ): Promise<MyProfile> => {
@@ -56,13 +55,10 @@ export const updateMyProfile = async (
     formData.append("profile_photo", profile.profileFile);
   }
 
-  const response = await fetch(
+  const response = await authFetch(
     `${import.meta.env.VITE_BASE_URL ?? "/api"}/employees/myprofile`,
     {
       method: "PUT",
-      headers: {
-        Authorization: `Bearer ${getAuthToken() ?? ""}`,
-      },
       body: formData,
     },
   );

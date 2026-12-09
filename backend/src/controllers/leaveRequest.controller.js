@@ -1,6 +1,9 @@
 import {
   getAllLeaveRequests,
   getLeaveRequestByID,
+  getLeaveRequestsByEmployeeID,
+  getCurrentMonthLeaveSummary,
+  getEmployeesOnLeaveToday,
   createLeaveRequest,
   approveLeaveRequest,
   rejectLeaveRequest,
@@ -48,6 +51,83 @@ export const getLeaveRequestById = async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to get leave request",
+    });
+  }
+};
+
+export const getLeaveRequestsByEmployee = async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    const leaveRequests = await getLeaveRequestsByEmployeeID(employeeId, req.user);
+
+    res.status(200).json({
+      success: true,
+      data: leaveRequests,
+    });
+  } catch (error) {
+    console.error("Get employee leave requests error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to get employee leave requests",
+    });
+  }
+};
+
+export const getCurrentMonthLeaveSummaryController = async (req, res) => {
+  try {
+    const employeeId = req.query.employeeId
+      ? Number(req.query.employeeId)
+      : null;
+
+    if (employeeId !== null && !Number.isInteger(employeeId)) {
+      return res.status(400).json({
+        success: false,
+        message: "employeeId must be a valid integer",
+      });
+    }
+
+    const summary = await getCurrentMonthLeaveSummary(req.user, employeeId);
+
+    res.status(200).json({
+      success: true,
+      data: summary,
+    });
+  } catch (error) {
+    console.error("Get current month leave summary error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to get current month leave summary",
+    });
+  }
+};
+
+export const getEmployeesOnLeaveTodayController = async (req, res) => {
+  try {
+    const employeeId = req.query.employeeId
+      ? Number(req.query.employeeId)
+      : null;
+
+    if (employeeId !== null && !Number.isInteger(employeeId)) {
+      return res.status(400).json({
+        success: false,
+        message: "employeeId must be a valid integer",
+      });
+    }
+
+    const employees = await getEmployeesOnLeaveToday(req.user, employeeId);
+
+    res.status(200).json({
+      success: true,
+      data: employees,
+    });
+  } catch (error) {
+    console.error("Get employees on leave today error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to get employees on leave today",
     });
   }
 };

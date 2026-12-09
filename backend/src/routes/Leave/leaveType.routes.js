@@ -19,7 +19,7 @@ import { requirePermission } from "../../middlewares/permission.middleware.js";
 
 const router = express.Router();
 
-router.get("/", authenticateToken, requirePermission("LEAVE_TYPE_VIEW"), getLeaveTypes);
+router.get("/", getLeaveTypes);
 router.get( "/:id", authenticateToken, requirePermission("LEAVE_TYPE_VIEW"), getLeaveTypeById);
 router.post("/",authenticateToken,requirePermission("LEAVE_TYPE_MANAGE"),validate(createLeaveTypeSchema),addLeaveType);
 router.put("/:id",authenticateToken,requirePermission("LEAVE_TYPE_MANAGE"),validate(updateLeaveTypeSchema),updateLeaveTypeById);

@@ -1,4 +1,4 @@
-import { getAllEmployees, createEmployee, getEmployeeByID, UpdateEmployeeByID ,updateEmployeeStatus, getEmployeeByStatus, deleteEmployee, getActiveEmployeeCount , getMyProfile, updateMyProfile , getAllSupervisors} from "../services/employee.service.js";
+import { getAllEmployees, createEmployee, getEmployeeByID, UpdateEmployeeByID ,updateEmployeeStatus, getEmployeeByStatus, deleteEmployee, getActiveEmployeeCount , getMyProfile, updateMyProfile , getAllSupervisors, getEmployeesBySupervisorID} from "../services/employee.service.js";
 
 export const getEmployee = async (req, res) => {
     try{
@@ -52,6 +52,33 @@ export const getEmployeeById = async (req, res) => {
       const { id } = req.params;
 
       const employee = await getEmployeeByID(id);
+
+      if (!employee) {
+      return res.status(404).json({
+        success: false,
+        message: "Employee not found",
+      });
+    }
+
+        res.status(200).json({
+            success: true,
+            data: employee,
+        })
+    }catch(error) {
+        console.error("Error fetching employee Details", error);
+
+        res.status(500).json({
+            success:false,
+            message:"Failed to load employee details",
+        })
+    }
+}
+
+export const getEmployeesBySupervisorIDController = async (req, res) => {
+    try{
+      const { id } = req.params;
+
+      const employee = await getEmployeesBySupervisorID(id);
 
       if (!employee) {
       return res.status(404).json({

@@ -1,5 +1,5 @@
 import express from 'express';
-import { getEmployee,addEmployee,getEmployeeById, updateEmployee, updateMyProfileController , updateEmployeeStatusByID , getEmployeeByStatusController, deleteEmployeeByID, getActiveEmployeeCountController, getMyProfileController, getAllSupervisorsController } from '../controllers/employee.controller.js';
+import { getEmployee,addEmployee,getEmployeeById, updateEmployee, updateMyProfileController , updateEmployeeStatusByID , getEmployeeByStatusController, deleteEmployeeByID, getActiveEmployeeCountController, getMyProfileController, getAllSupervisorsController, getEmployeesBySupervisorIDController } from '../controllers/employee.controller.js';
 import { createEmployeeSchema, updateEmployeeSchema } from '../validators/employee.validator.js';
 import { validate } from '../middlewares/error.middleware.js';
 import { authenticateToken } from '../middlewares/auth.middleware.js';
@@ -15,6 +15,7 @@ router.get("/",authenticateToken, requirePermission("EMPLOYEE_VIEW"), getEmploye
 router.post("/create",authenticateToken, requirePermission("EMPLOYEE_CREATE"), uploadProfilePhoto.single("profile_photo"), 
 	validate(createEmployeeSchema) , addEmployee);
 router.get("/:id",authenticateToken, requirePermission("EMPLOYEE_VIEW"), getEmployeeById);
+router.get("/supervisor/:id",authenticateToken, requirePermission("SUPERVISED_EMPLOYEE_VIEW"), getEmployeesBySupervisorIDController);
 router.get("/status/:status",authenticateToken, requirePermission("EMPLOYEE_VIEW"), getEmployeeByStatusController);
 router.put(
 	"/:id",authenticateToken, requirePermission("EMPLOYEE_UPDATE"),

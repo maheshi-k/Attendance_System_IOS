@@ -30,3 +30,8 @@ export type ManualAttendanceResponse = {
   updated_at: string;
   action: "check_in" | "check_out";
 };
+
+export type AttendanceCheckResponse = {
+  action: "CHECK_IN" | "CHECK_OUT";
+  attendance: EmployeeAttendanceRecord;
+};

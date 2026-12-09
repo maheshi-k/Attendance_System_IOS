@@ -4,6 +4,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import { ChevronDown, X } from "lucide-react";
 import { menuItems, bottomItems } from "../config/navigation";
 import Logo from "../assets/Logo.png";
+import LeaveRequestEmployeeModal from "./leaves/LeaveRequestEmployeeModal";
 
 type SidebarProps = {
   isOpen: boolean;
@@ -15,6 +16,8 @@ function Sidebar({ isOpen, onClose, onLogout }: SidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const [expandedMenu, setExpandedMenu] = useState<string | null>(null);
+  const [isLeaveRequestSelectorOpen, setIsLeaveRequestSelectorOpen] =
+    useState(false);
 
   const userPermissions = useMemo(() => {
     const storedPermissions = localStorage.getItem("attendance_permissions");
@@ -42,6 +45,11 @@ function Sidebar({ isOpen, onClose, onLogout }: SidebarProps) {
   };
 
   const closeExpandedMenu = () => {
+    setExpandedMenu(null);
+  };
+
+  const openLeaveRequestSelector = () => {
+    setIsLeaveRequestSelectorOpen(true);
     setExpandedMenu(null);
   };
 
@@ -120,21 +128,32 @@ function Sidebar({ isOpen, onClose, onLogout }: SidebarProps) {
 
                   {isExpanded && (
                     <div className="ml-[48px] space-y-1 py-2">
-                      {visibleChildren.map((child) => (
-                        <NavLink
-                          key={child.label}
-                          to={child.path}
-                          className={({ isActive }) =>
-                            `block rounded-md py-2 text-sm transition ${
-                              isActive
-                                ? "font-medium text-[var(--text-secondary)]"
-                                : "text-gray-600 hover:text-[var(--text-secondary)]"
-                            }`
-                          }
-                        >
-                          {child.label}
-                        </NavLink>
-                      ))}
+                      {visibleChildren.map((child) =>
+                        child.action === "OPEN_LEAVE_REQUEST_SELECTOR" ? (
+                          <button
+                            key={child.label}
+                            type="button"
+                            onClick={openLeaveRequestSelector}
+                            className="block rounded-md py-2 text-left text-sm text-gray-600 transition hover:text-[var(--text-secondary)]"
+                          >
+                            {child.label}
+                          </button>
+                        ) : (
+                          <NavLink
+                            key={child.label}
+                            to={child.path}
+                            className={({ isActive }) =>
+                              `block rounded-md py-2 text-sm transition ${
+                                isActive
+                                  ? "font-medium text-[var(--text-secondary)]"
+                                  : "text-gray-600 hover:text-[var(--text-secondary)]"
+                              }`
+                            }
+                          >
+                            {child.label}
+                          </NavLink>
+                        ),
+                      )}
                     </div>
                   )}
                 </div>
@@ -310,22 +329,36 @@ function Sidebar({ isOpen, onClose, onLogout }: SidebarProps) {
 
                     {isExpanded && (
                       <div className="ml-[48px] space-y-1 py-2">
-                        {visibleChildren.map((child) => (
-                          <NavLink
-                            key={child.label}
-                            to={child.path}
-                            onClick={() => onClose()}
-                            className={({ isActive }) =>
-                              `block rounded-md py-2 text-sm transition ${
-                                isActive
-                                  ? "font-medium text-[var(--text-secondary)]"
-                                  : "text-gray-600 hover:text-[var(--text-secondary)]"
-                              }`
-                            }
-                          >
-                            {child.label}
-                          </NavLink>
-                        ))}
+                        {visibleChildren.map((child) =>
+                          child.action === "OPEN_LEAVE_REQUEST_SELECTOR" ? (
+                            <button
+                              key={child.label}
+                              type="button"
+                              onClick={() => {
+                                openLeaveRequestSelector();
+                                onClose();
+                              }}
+                              className="block rounded-md py-2 text-left text-sm text-gray-600 transition hover:text-[var(--text-secondary)]"
+                            >
+                              {child.label}
+                            </button>
+                          ) : (
+                            <NavLink
+                              key={child.label}
+                              to={child.path}
+                              onClick={() => onClose()}
+                              className={({ isActive }) =>
+                                `block rounded-md py-2 text-sm transition ${
+                                  isActive
+                                    ? "font-medium text-[var(--text-secondary)]"
+                                    : "text-gray-600 hover:text-[var(--text-secondary)]"
+                                }`
+                              }
+                            >
+                              {child.label}
+                            </NavLink>
+                          ),
+                        )}
                       </div>
                     )}
                   </div>
@@ -404,6 +437,12 @@ function Sidebar({ isOpen, onClose, onLogout }: SidebarProps) {
           </div>
         </aside>
       </>
+
+      {isLeaveRequestSelectorOpen && (
+        <LeaveRequestEmployeeModal
+          onClose={() => setIsLeaveRequestSelectorOpen(false)}
+        />
+      )}
     </>
   );
 }

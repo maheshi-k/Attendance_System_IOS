@@ -29,11 +29,14 @@ export const markAttendanceController = async (req, res) => {
         ? "Attendance check-in successful"
         : "Attendance check-out successful";
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       message,
-      data: result.attendance,
-    });
+      data: {
+        action: result.action,
+        attendance: result.attendance,
+      },
+});
   } catch (error) {
     console.error("Error marking attendance:", error);
 

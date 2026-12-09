@@ -1,4 +1,4 @@
-import { ArrowLeft, KeyRound, LockKeyhole } from "lucide-react";
+import { ArrowLeft, KeyRound, LockKeyhole, Eye, EyeOff } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
@@ -14,6 +14,8 @@ function ResetPasswordPage() {
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmation, setShowConfirmation] = useState(false);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -73,24 +75,57 @@ function ResetPasswordPage() {
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-              <FormField
-                id="reset-password"
-                label="New password"
-                type="password"
-                value={password}
-                placeholder="At least 6 characters"
-                icon={LockKeyhole}
-                onChange={setPassword}
-              />
-              <FormField
-                id="reset-password-confirmation"
-                label="Confirm password"
-                type="password"
-                value={confirmation}
-                placeholder="Repeat your new password"
-                icon={KeyRound}
-                onChange={setConfirmation}
-              />
+              <div className="relative">
+                <FormField
+                  id="reset-password"
+                  label="New password"
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  placeholder="At least 6 characters"
+                  icon={LockKeyhole}
+                  onChange={setPassword}
+                />
+
+                <button
+                  type="button"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  className="absolute right-2 top-[38px] rounded p-1 text-[#625e58] hover:bg-[#f1f4eb]"
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+
+              <div className="relative">
+                <FormField
+                  id="reset-password-confirmation"
+                  label="Confirm password"
+                  type={showConfirmation ? "text" : "password"}
+                  value={confirmation}
+                  placeholder="Repeat your new password"
+                  icon={KeyRound}
+                  onChange={setConfirmation}
+                />
+
+                <button
+                  type="button"
+                  aria-label={
+                    showConfirmation ? "Hide password" : "Show password"
+                  }
+                  onClick={() => setShowConfirmation((visible) => !visible)}
+                  className="absolute right-2 top-[38px] rounded p-1 text-[#625e58] hover:bg-[#f1f4eb]"
+                >
+                  {showConfirmation ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
 
               {error && (
                 <p className="text-sm text-[#b43f3f]" role="alert">

@@ -41,12 +41,13 @@ export const menuItems = [
     label: "Leaves",
     icon: CalendarDays,
     expandable: true,
-    disabled: true,
+    disabled: false,
     children: [
       {
         label: "Request Management",
         path: "/leaves/requests",
         permission: "LEAVE_VIEW",
+        action: "OPEN_LEAVE_REQUEST_SELECTOR",
       },
       {
         label: "Leave Management",

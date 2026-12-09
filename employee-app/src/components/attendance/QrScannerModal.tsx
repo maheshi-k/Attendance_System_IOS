@@ -7,13 +7,12 @@ import {
 import { AttendanceSuccessPopup } from "../common/AttendanceSuccessPopup";
 import { AttendanceErrorPopup } from "../common/AttendanceErrorPopup";
 import { useAuth } from "../../context/AuthContext";
+import type { SelfAttendance } from "../../types/attendance.types";
 
 type QrScannerModalProps = {
   isOpen: boolean;
   onClose: () => void;
-  onAttendanceUpdated: (
-    attendance: Awaited<ReturnType<typeof getSelfAttendance>>,
-  ) => void;
+  onAttendanceUpdated: React.Dispatch<React.SetStateAction<SelfAttendance>>;
 };
 
 interface SuccessState {
@@ -98,6 +97,7 @@ function QrScannerModal({
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const scannedRef = useRef(false);
   const scannerSessionRef = useRef(0);
+  const submissionPendingRef = useRef(false);
   const { isAuthenticated } = useAuth();
 
   const stopScanner = useCallback(async () => {
@@ -124,68 +124,66 @@ function QrScannerModal({
 
   const handleScan = useCallback(
     async (qrToken: string) => {
-      if (!qrToken.trim() || scannedRef.current) {
+      if (
+        !qrToken.trim() ||
+        scannedRef.current ||
+        submissionPendingRef.current ||
+        !isAuthenticated
+      ) {
         return;
       }
 
-      if (!isAuthenticated) {
-        return;
-      }
+      //const currentSession = scannerSessionRef.current;
 
-      const currentSession = scannerSessionRef.current;
+      // Lock immediately, before any await.
+      submissionPendingRef.current = true;
+      scannedRef.current = true;
+      setSaving(true);
+      setPopupState(null);
 
       try {
-        scannedRef.current = true;
-        setSaving(true);
-        setPopupState(null);
-
         await stopScanner();
-
-        if (currentSession !== scannerSessionRef.current) {
-          return;
-        }
-
-        // await checkAttendance(qrToken.trim());
         const attendanceResult = await checkAttendance(qrToken.trim());
-
-        if (currentSession !== scannerSessionRef.current) {
-          return;
-        }
-
-        const updatedAttendance = await getSelfAttendance();
-
-        if (currentSession !== scannerSessionRef.current) {
-          return;
-        }
-
-        const todayAttendance = updatedAttendance.today;
-
-        if (!todayAttendance) {
-          throw new Error(
-            "Attendance was marked, but today's record could not be loaded.",
-          );
-        }
+        const action = attendanceResult.data.action;
+        const status = action === "CHECK_OUT" ? "check-out" : "check-in";
 
         const formattedTime = formatAttendanceTime(
           attendanceResult.client_time,
         );
 
-        const status = todayAttendance.check_out ? "check-out" : "check-in";
+        const confirmedAttendance = attendanceResult.data.attendance;
 
-        onAttendanceUpdated(updatedAttendance);
+        // Update the parent from the confirmed backend result.
+        onAttendanceUpdated((previous) => ({
+          ...previous,
+          today: confirmedAttendance,
+        }));
 
         setPopupState({
           isSuccess: true,
           status,
           time: formattedTime,
         });
-      } catch (error) {
-        if (currentSession !== scannerSessionRef.current) {
-          return;
-        }
 
+        // Refresh the full attendance data separately.
+        try {
+          const updatedAttendance = await getSelfAttendance();
+
+          onAttendanceUpdated(updatedAttendance);
+        } catch (refreshError) {
+          console.error(
+            "Attendance was recorded, but refresh failed:",
+            refreshError,
+          );
+        }
+      } catch (error) {
         const errorMessage =
           error instanceof Error ? error.message : "Unable to mark attendance";
+
+        // AuthContext handles expired sessions.
+        if (errorMessage === "Your session has expired. Please log in again.") {
+          return;
+        }
 
         const isCheckoutTimeError =
           errorMessage.includes(
@@ -198,15 +196,18 @@ function QrScannerModal({
           canRetry: !isCheckoutTimeError,
         });
       } finally {
-        if (currentSession === scannerSessionRef.current) {
-          setSaving(false);
-        }
+        // Release only after the entire operation finishes.
+        submissionPendingRef.current = false;
+        setSaving(false);
       }
     },
     [onAttendanceUpdated, stopScanner, isAuthenticated],
   );
 
   const startScanner = useCallback(async () => {
+    if (submissionPendingRef.current) {
+      return;
+    }
     const session = ++scannerSessionRef.current;
 
     try {
@@ -240,7 +241,11 @@ function QrScannerModal({
           },
         },
         async (decodedText) => {
-          if (scannedRef.current || session !== scannerSessionRef.current) {
+          if (
+            scannedRef.current ||
+            submissionPendingRef.current ||
+            session !== scannerSessionRef.current
+          ) {
             return;
           }
 
@@ -265,11 +270,29 @@ function QrScannerModal({
 
           // console.log("Scanned QR:", decodedText);
           // console.log("Extracted token:", qrToken);
-
-          await handleScan(qrToken);
         },
         () => {},
       );
+
+      if (session !== scannerSessionRef.current || !isOpen) {
+        if (scannerRef.current === scanner) {
+          await stopScanner();
+        } else {
+          try {
+            await scanner.stop();
+          } catch {
+            // Scanner may already be stopped.
+          }
+
+          try {
+            scanner.clear();
+          } catch {
+            // Ignore cleanup errors.
+          }
+        }
+
+        return;
+      }
     } catch (error) {
       console.error("Camera error:", error);
 
@@ -322,14 +345,14 @@ function QrScannerModal({
   }, [handleScan, stopScanner, isOpen]);
 
   useEffect(() => {
-    if (!isOpen || popupState !== null) {
+    if (!isOpen || popupState !== null || saving) {
       return;
     }
 
     let cancelled = false;
 
     const initializeScanner = async () => {
-      // Give React time to render #qr-reader.
+      // Allow React to render the scanner container.
       await new Promise((resolve) => setTimeout(resolve, 100));
 
       if (cancelled) {
@@ -339,23 +362,31 @@ function QrScannerModal({
       await startScanner();
     };
 
-    initializeScanner();
+    void initializeScanner();
 
     return () => {
       cancelled = true;
-      stopScanner();
+      scannerSessionRef.current += 1;
+      void stopScanner();
     };
-  }, [isOpen, popupState, startScanner, stopScanner]);
+  }, [isOpen, popupState, saving, startScanner, stopScanner]);
 
   const handleTryAgain = () => {
-    setCameraError("");
+    if (submissionPendingRef.current) {
+      return;
+    }
+
     scannedRef.current = false;
-    setPopupState(null);
+
+    if (popupState !== null) {
+      setPopupState(null);
+    } else {
+      void startScanner();
+    }
   };
 
   const handleDone = () => {
     setPopupState(null);
-    setSaving(false);
     scannedRef.current = false;
     onClose();
   };
@@ -394,7 +425,8 @@ function QrScannerModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-sm font-semibold text-[#625e58]"
+            disabled={saving}
+            className="text-sm font-semibold text-[#625e58] disabled:cursor-not-allowed disabled:opacity-50"
           >
             Close
           </button>

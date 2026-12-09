@@ -153,6 +153,13 @@ function AttendanceConfirmation({ token }: AttendanceConfirmationProps) {
             ? error.message
             : "Unable to load today's attendance.";
 
+        if (
+          error instanceof Error &&
+          error.message === "Your session has expired. Please log in again."
+        ) {
+          return;
+        }
+
         setPopupState({
           type: "error",
           message: errorMessage,
@@ -173,47 +180,77 @@ function AttendanceConfirmation({ token }: AttendanceConfirmationProps) {
   }, []);
 
   const handleMarkAttendance = async () => {
-    if (!token || isMarking || attendanceAction === "completed") {
+    if (
+      !token ||
+      isMarking ||
+      attendanceAction === "completed" ||
+      attendanceAction === null
+    ) {
       return;
     }
-
-    const action = attendanceAction === "check-out" ? "check-out" : "check-in";
 
     setPopupState(null);
     setIsMarking(true);
 
     try {
+      // STEP 1: Mark attendance
       const attendanceResult = await checkAttendance(token);
 
-      const updatedAttendance = await getSelfAttendance();
-      const todayAttendance = updatedAttendance.today;
+      // Attendance successfully recorded by backend.
+      const action = attendanceResult.data.action;
+      const attendanceRecord = attendanceResult.data.attendance;
 
-      if (!todayAttendance) {
-        throw new Error(
-          "Attendance was marked, but today's record could not be loaded.",
-        );
-      }
+      const status = action === "CHECK_OUT" ? "check-out" : "check-in";
 
       const formattedTime = formatAttendanceTime(attendanceResult.client_time);
 
-      setCheckInTime(formatAttendanceTime(todayAttendance.check_in));
+      // STEP 2: Update local attendance state
+      // using the confirmed backend response.
+      setCheckInTime(formatAttendanceTime(attendanceRecord.check_in));
 
-      setCheckOutTime(formatAttendanceTime(todayAttendance.check_out));
+      setCheckOutTime(formatAttendanceTime(attendanceRecord.check_out));
 
-      if (todayAttendance.check_out) {
-        setAttendanceAction("completed");
-      } else {
-        setAttendanceAction("check-out");
-      }
+      setAttendanceAction(action === "CHECK_OUT" ? "completed" : "check-out");
 
+      // STEP 3: Show success immediately
       setPopupState({
         type: "success",
-        status: action,
+        status,
         time: formattedTime,
       });
+
+      // STEP 4: Refresh attendance independently
+      try {
+        const updatedAttendance = await getSelfAttendance();
+        const todayAttendance = updatedAttendance.today;
+
+        if (todayAttendance) {
+          setCheckInTime(formatAttendanceTime(todayAttendance.check_in));
+
+          setCheckOutTime(formatAttendanceTime(todayAttendance.check_out));
+
+          setAttendanceAction(
+            todayAttendance.check_out ? "completed" : "check-out",
+          );
+        }
+      } catch (refreshError) {
+        console.error(
+          "Attendance recorded successfully, but refresh failed:",
+          refreshError,
+        );
+
+        // Do not show an error popup.
+        // Attendance was already recorded successfully.
+        // authFetch handles expired sessions.
+      }
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : "Unable to mark attendance.";
+
+      // Expired JWT is handled by AuthContext.
+      if (errorMessage === "Your session has expired. Please log in again.") {
+        return;
+      }
 
       const isCheckoutTimeError =
         errorMessage.includes("Minimum 4 hours are required before checkout") ||

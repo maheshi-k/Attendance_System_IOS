@@ -147,7 +147,9 @@ function AttendanceTable({
                           ? calculateHours(record.check_in, record.check_out)
                           : record.check_in && isToday(record.att_date)
                             ? `${formatOpenHours(record.check_in, currentTime)} active`
-                            : "Open session"}
+                            : record.check_in
+                              ? "Open session"
+                              : "--"}
                       </td>
                       <td className="px-4 py-4">
                         <span

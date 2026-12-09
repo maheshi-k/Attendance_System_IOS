@@ -26,6 +26,16 @@ export const getEmployeesByStatus = async (status: EmployeeStatus) => {
   return response.data;
 };
 
+export const getEmployeesBySupervisorID = async (
+  supervisor_id: number,
+): Promise<{
+  success: boolean;
+  data: EmployeeRecord;
+}> => {
+  const response = await api.get(`/employees/supervisor/${supervisor_id}`);
+  return response.data;
+};
+
 export const getEmployeeById = async (
   empId: number,
 ): Promise<{

@@ -3,6 +3,9 @@ import express from "express";
 import {
   getLeaveRequests,
   getLeaveRequestById,
+  getLeaveRequestsByEmployee,
+  getCurrentMonthLeaveSummaryController,
+  getEmployeesOnLeaveTodayController,
   addLeaveRequest,
   approveLeave,
   rejectLeave,
@@ -18,7 +21,10 @@ import { requirePermission } from "../../middlewares/permission.middleware.js";
 const router = express.Router();
 
 router.get("/supervised-employees", authenticateToken, requirePermission("LEAVE_VIEW"), getSupervisedEmployeesController);
+router.get("/monthly-summary", authenticateToken, requirePermission("LEAVE_VIEW"), getCurrentMonthLeaveSummaryController);
+router.get("/on-leave-today", authenticateToken, requirePermission("LEAVE_VIEW"), getEmployeesOnLeaveTodayController);
 router.get("/",authenticateToken,requirePermission("LEAVE_VIEW"),getLeaveRequests);
+router.get("/employee/:employeeId",authenticateToken,requirePermission("LEAVE_VIEW"),getLeaveRequestsByEmployee);
 router.get("/:id",authenticateToken,requirePermission("LEAVE_VIEW"),getLeaveRequestById);
 router.post("/",authenticateToken,requirePermission("LEAVE_APPLY"),validate(createLeaveRequestSchema),addLeaveRequest);
 router.patch("/:id/approve",authenticateToken,requirePermission("LEAVE_APPROVE"),approveLeave);

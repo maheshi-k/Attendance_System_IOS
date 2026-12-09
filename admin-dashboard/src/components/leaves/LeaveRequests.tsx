@@ -1,5 +1,5 @@
+import { useEffect, useState } from "react";
 import {
-  ArrowRight,
   CalendarCheck2,
   CircleCheckBig,
   CircleX,
@@ -9,12 +9,21 @@ import {
   // Plus,
   TextSearch,
 } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
+import {
+  getCurrentMonthLeaveSummary,
+  getEmployeesOnLeaveToday,
+  getLeaveRequests,
+  getLeaveRequestsByEmployeeId,
+} from "../../services/leave.service";
+import type { LeaveSummary } from "../../services/leave.service";
+import type { LeaveRequest } from "../../types/leaves";
 
-const summaryCards = [
+const createSummaryCards = (summary: LeaveSummary) => [
   {
     label: "Total Leave Requests",
-    value: "124",
-    note: "8% this month",
+    value: summary.total,
+    note: "Upcoming",
     accent: "text-[#495c3b]",
     badge: "bg-[#f1f6eb]",
     icon: TextSearch,
@@ -22,7 +31,7 @@ const summaryCards = [
   },
   {
     label: "Pending Approval",
-    value: "18",
+    value: summary.pending,
     note: "Requires action",
     accent: "text-[#495c3b]",
     badge: "bg-[#f4f4f4]",
@@ -31,7 +40,7 @@ const summaryCards = [
   },
   {
     label: "Approved Leaves",
-    value: "92",
+    value: summary.approved,
     note: "Processed",
     accent: "text-[#2b5d2d]",
     badge: "bg-[#edf7ee]",
@@ -40,45 +49,12 @@ const summaryCards = [
   },
   {
     label: "Rejected Leaves",
-    value: "14",
+    value: summary.rejected,
     note: "Needs review",
     accent: "text-[#8f4d4d]",
     badge: "bg-[#f5ebee]",
     icon: CircleX,
     iconClass: "text-[#ba4d4d]",
-  },
-];
-
-const leaveRows = [
-  {
-    employee: "John Doe",
-    employeeId: "EMP-2024-081",
-    type: "Sick Leave",
-    start: "Oct 14, 2023",
-    end: "Oct 16, 2023",
-    total: "03",
-    status: "Pending",
-    color: "bg-[#f4d9c7] text-[#b45b1a]",
-  },
-  {
-    employee: "Alice Smith",
-    employeeId: "EMP-2024-085",
-    type: "Annual Leave",
-    start: "Oct 12, 2023",
-    end: "Oct 20, 2023",
-    total: "09",
-    status: "Approved",
-    color: "bg-[#dff4df] text-[#1e8d57]",
-  },
-  {
-    employee: "Robert Johnson",
-    employeeId: "EMP-2024-812",
-    type: "Casual Leave",
-    start: "Oct 10, 2023",
-    end: "Oct 11, 2023",
-    total: "01",
-    status: "Rejected",
-    color: "bg-[#f7ded7] text-[#b03a2f]",
   },
 ];
 
@@ -101,6 +77,79 @@ const actionButtons = [
 ];
 
 function LeaveRequests() {
+  const [searchParams] = useSearchParams();
+
+  const scope = searchParams.get("scope");
+  const employeeIdParam = searchParams.get("employeeId");
+
+  const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [leaveSummary, setLeaveSummary] = useState<LeaveSummary>({
+    total: 0,
+    pending: 0,
+    approved: 0,
+    rejected: 0,
+  });
+  const [employeesOnLeaveToday, setEmployeesOnLeaveToday] = useState<
+    LeaveRequest[]
+  >([]);
+
+  useEffect(() => {
+    const loadLeaveRequests = async () => {
+      try {
+        let response: LeaveRequest[];
+
+        if (scope === "all") {
+          response = await getLeaveRequests();
+          setLeaveSummary(await getCurrentMonthLeaveSummary());
+        } else if (employeeIdParam) {
+          const employeeId = Number(employeeIdParam);
+
+          if (Number.isNaN(employeeId)) {
+            console.error("Invalid employee ID:", employeeIdParam);
+            return;
+          }
+
+          response = await getLeaveRequestsByEmployeeId(employeeId);
+          setLeaveSummary(await getCurrentMonthLeaveSummary(employeeId));
+        } else {
+          console.error("No employee selection found.");
+          return;
+        }
+
+        setLeaveRequests(response);
+      } catch (error) {
+        console.error("Failed to load leave requests:", error);
+      }
+    };
+
+    loadLeaveRequests();
+  }, [scope, employeeIdParam]);
+
+  useEffect(() => {
+    setEmployeesOnLeaveToday([]);
+
+    const employeeId =
+      scope === "all" || !employeeIdParam ? undefined : Number(employeeIdParam);
+
+    if (employeeIdParam && Number.isNaN(employeeId)) {
+      return;
+    }
+
+    if (scope !== "all" && employeeId === undefined) {
+      setEmployeesOnLeaveToday([]);
+      return;
+    }
+
+    getEmployeesOnLeaveToday(employeeId)
+      .then(setEmployeesOnLeaveToday)
+      .catch((error) => {
+        console.error("Failed to load employees on leave today:", error);
+        setEmployeesOnLeaveToday([]);
+      });
+  }, [scope, employeeIdParam]);
+
+  const summaryCards = createSummaryCards(leaveSummary);
+
   return (
     <section className="flex min-h-full flex-col gap-6 overflow-y-auto bg-[#f8f9f7] p-8">
       <div className="grid gap-4 xl:grid-cols-[1.7fr_1fr]">
@@ -152,18 +201,37 @@ function LeaveRequests() {
                 Leave Today
               </p>
             </div>
-            <span className="text-[20px] font-semibold text-[#d05f5f]">05</span>
+            <span className="text-[20px] font-semibold text-[#d05f5f]">
+              {employeesOnLeaveToday.length.toString().padStart(2, "0")}
+            </span>
           </div>
 
-          <div className="mt-5 flex items-center justify-between gap-3 rounded-[10px] bg-[#f0f2ee] px-3 py-2 text-[12px] font-medium text-[#2a3129]">
-            <span>View List</span>
-            <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
+          <div className="mt-4 max-h-28 space-y-2 overflow-y-auto">
+            {employeesOnLeaveToday.length > 0 ? (
+              employeesOnLeaveToday.map((employee) => (
+                <div
+                  key={employee.leave_request_id}
+                  className="flex items-center justify-between gap-3 rounded-[10px] bg-[#f0f2ee] px-3 py-2 text-[11px] text-[#2a3129]"
+                >
+                  <span className="truncate font-semibold">
+                    {employee.first_name} {employee.last_name}
+                  </span>
+                  <span className="shrink-0 text-[#697764]">
+                    {employee.leave_type_name}
+                  </span>
+                </div>
+              ))
+            ) : (
+              <p className="rounded-[10px] bg-[#f0f2ee] px-3 py-2 text-[11px] text-[#697764]">
+                No employees on leave today
+              </p>
+            )}
           </div>
         </div>
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1.7fr_0.8fr]">
-        <div className="rounded-[18px] border border-[#dfe7db] bg-[#f4f5f2] p-5 shadow-[0_0_0_1px_rgba(191,201,182,0.18)]">
+        {/* <div className="rounded-[18px] border border-[#dfe7db] bg-[#f4f5f2] p-5 shadow-[0_0_0_1px_rgba(191,201,182,0.18)]">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h2 className="text-[22px] font-semibold tracking-[-0.04em] text-[#1a1d1a]">
               Monthly Leave Requests
@@ -259,6 +327,113 @@ function LeaveRequests() {
               })}
             </svg>
           </div>
+        </div> */}
+
+        <div className="rounded-[18px] border border-[#dfe7db] bg-[#f4f5f2] p-5 shadow-[0_0_0_1px_rgba(191,201,182,0.18)] overflow-x-auto lg:overflow-x-hidden">
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h3 className="text-[22px] font-semibold tracking-[-0.04em] text-[#1a1d1a]">
+              Recent Leave Requests
+            </h3>
+            <button
+              type="button"
+              className="text-[15px] font-semibold text-[#4d7a39]"
+            >
+              View All →
+            </button>
+          </div>
+
+          <div className="overflow-x-auto rounded-[12px] border border-[#dfe7db]">
+            <table className="min-w-full border-collapse bg-[#f9faf7] text-left text-[12px]">
+              <thead>
+                <tr className="bg-[#eef4ea] text-[11px] font-bold uppercase tracking-[0.12em] text-[#5d6858]">
+                  <th className="px-4 py-3">Employee</th>
+                  <th className="px-4 py-3">Employee ID</th>
+                  <th className="px-4 py-3">Leave Type</th>
+                  <th className="px-4 py-3">Start Date</th>
+                  <th className="px-4 py-3">End Date</th>
+                  <th className="px-4 py-3">Total Days</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {leaveRequests.slice(0, 5).map((request) => {
+                  const employeeName =
+                    [request.first_name, request.last_name]
+                      .filter(Boolean)
+                      .join(" ") || `Employee ${request.emp_id}`;
+                  const status = request.status.toLowerCase();
+                  const statusColor =
+                    status === "approved"
+                      ? "bg-[#dff4df] text-[#1e8d57]"
+                      : status === "rejected"
+                        ? "bg-[#f7ded7] text-[#b03a2f]"
+                        : "bg-[#f4d9c7] text-[#b45b1a]";
+
+                  return (
+                    <tr
+                      key={request.leave_request_id}
+                      className="border-t border-[#e4e7e1] text-sm text-[#1b1d1c]"
+                    >
+                      <td className="px-4 py-4">
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e7eae3] text-xs font-bold text-[#485850]">
+                            {employeeName
+                              .split(" ")
+                              .map((part) => part[0])
+                              .slice(0, 2)
+                              .join("")}
+                          </span>
+                          <span className="font-medium">{employeeName}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-4 text-[#4d5852]">
+                        {request.emp_code ?? request.emp_id}
+                      </td>
+                      <td className="px-4 py-4 text-[#4d5852]">
+                        {request.leave_type_name}
+                      </td>
+                      <td className="px-4 py-4 text-[#4d5852]">
+                        {new Date(request.start_date).toLocaleDateString()}
+                      </td>
+                      <td className="px-4 py-4 text-[#4d5852]">
+                        {new Date(request.end_date).toLocaleDateString()}
+                      </td>
+                      <td className="px-4 py-4 text-[#4d5852]">
+                        {request.total_days}
+                      </td>
+                      <td className="px-4 py-4">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${statusColor}`}
+                        >
+                          {request.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-4">
+                        <button
+                          type="button"
+                          aria-label={`View ${employeeName}`}
+                          className="text-base text-[#5a6756]"
+                        >
+                          •
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {!leaveRequests.length && (
+                  <tr>
+                    <td
+                      colSpan={8}
+                      className="px-4 py-8 text-center text-[#5d6858]"
+                    >
+                      No leave requests found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
@@ -279,79 +454,6 @@ function LeaveRequests() {
               </button>
             );
           })}
-        </div>
-      </div>
-
-      <div className="rounded-[18px] border border-[#dfe7db] bg-[#f4f5f2] p-5 shadow-[0_0_0_1px_rgba(191,201,182,0.18)]">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h3 className="text-[22px] font-semibold tracking-[-0.04em] text-[#1a1d1a]">
-            Recent Leave Requests
-          </h3>
-          <button
-            type="button"
-            className="text-[15px] font-semibold text-[#4d7a39]"
-          >
-            View All →
-          </button>
-        </div>
-
-        <div className="overflow-hidden rounded-[12px] border border-[#dfe7db]">
-          <table className="min-w-full border-collapse bg-[#f9faf7] text-left text-[12px]">
-            <thead>
-              <tr className="bg-[#eef4ea] text-[11px] font-bold uppercase tracking-[0.12em] text-[#5d6858]">
-                <th className="px-4 py-3">Employee</th>
-                <th className="px-4 py-3">Employee ID</th>
-                <th className="px-4 py-3">Leave Type</th>
-                <th className="px-4 py-3">Start Date</th>
-                <th className="px-4 py-3">End Date</th>
-                <th className="px-4 py-3">Total Days</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {leaveRows.map((row, index) => (
-                <tr
-                  key={`${row.employeeId}-${index}`}
-                  className="border-t border-[#e4e7e1] text-sm text-[#1b1d1c]"
-                >
-                  <td className="px-4 py-4">
-                    <div className="flex items-center gap-3">
-                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e7eae3] text-xs font-bold text-[#485850]">
-                        {row.employee
-                          .split(" ")
-                          .map((part) => part[0])
-                          .slice(0, 2)
-                          .join("")}
-                      </span>
-                      <span className="font-medium">{row.employee}</span>
-                    </div>
-                  </td>
-                  <td className="px-4 py-4 text-[#4d5852]">{row.employeeId}</td>
-                  <td className="px-4 py-4 text-[#4d5852]">{row.type}</td>
-                  <td className="px-4 py-4 text-[#4d5852]">{row.start}</td>
-                  <td className="px-4 py-4 text-[#4d5852]">{row.end}</td>
-                  <td className="px-4 py-4 text-[#4d5852]">{row.total}</td>
-                  <td className="px-4 py-4">
-                    <span
-                      className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${row.color}`}
-                    >
-                      {row.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-4">
-                    <button
-                      type="button"
-                      aria-label={`View ${row.employee}`}
-                      className="text-base text-[#5a6756]"
-                    >
-                      •
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </div>
       </div>
     </section>

@@ -1,18 +1,15 @@
 import type {
-  EmployeeAttendanceRecord,
   SelfAttendance,
   ManualAttendanceResponse,
+  AttendanceCheckResponse,
 } from "../types/attendance.types";
-import { getAuthToken } from "../utils/authStorage";
 
+import { authFetch } from "../utils/authFetch";
+
+// Get employee attendance
 export const getSelfAttendance = async (): Promise<SelfAttendance> => {
-  const response = await fetch(
+  const response = await authFetch(
     `${import.meta.env.VITE_BASE_URL ?? "/api"}/attendance/self`,
-    {
-      headers: {
-        Authorization: `Bearer ${getAuthToken() ?? ""}`,
-      },
-    },
   );
 
   const result = (await response.json()) as {
@@ -27,6 +24,7 @@ export const getSelfAttendance = async (): Promise<SelfAttendance> => {
   return result.data;
 };
 
+// Format local date and time
 function formatLocalYYYYMMDDHHmmss(date = new Date()) {
   const pad = (num: number) => String(num).padStart(2, "0");
 
@@ -53,6 +51,7 @@ export const getManualAttendanceTime = () => {
   };
 };
 
+// Manual attendance
 export const addManualAttendance = async ({
   client_date,
   client_time,
@@ -60,13 +59,12 @@ export const addManualAttendance = async ({
   client_date: string;
   client_time: string;
 }) => {
-  const response = await fetch(
+  const response = await authFetch(
     `${import.meta.env.VITE_BASE_URL ?? "/api"}/attendance/manual/add`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${getAuthToken() ?? ""}`,
       },
       body: JSON.stringify({
         att_date: client_date,
@@ -90,23 +88,19 @@ export const addManualAttendance = async ({
   };
 };
 
+// QR attendance
 export const checkAttendance = async (qr_token: string) => {
   const now = new Date();
   const client_datetime = formatLocalYYYYMMDDHHmmss(now);
 
   const [client_date, client_time] = client_datetime.split(" ");
 
-  // console.log("LOCAL DATETIME:", client_datetime);
-  // console.log("LOCAL DATE:", client_date);
-  // console.log("LOCAL TIME:", client_time);
-
-  const response = await fetch(
+  const response = await authFetch(
     `${import.meta.env.VITE_BASE_URL ?? "/api"}/attendance/check`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${getAuthToken() ?? ""}`,
       },
       body: JSON.stringify({
         qr_token,
@@ -118,7 +112,8 @@ export const checkAttendance = async (qr_token: string) => {
   );
 
   const result = (await response.json()) as {
-    data?: EmployeeAttendanceRecord;
+    success?: boolean;
+    data?: AttendanceCheckResponse;
     message?: string;
   };
 

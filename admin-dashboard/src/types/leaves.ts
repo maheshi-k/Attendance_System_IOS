@@ -1,6 +1,9 @@
 export type LeaveRequest = {
   leave_request_id: number;
   emp_id: number;
+  emp_code?: string;
+  first_name?: string;
+  last_name?: string;
   leave_type_id: number;
   leave_type_name: string;
   start_date: string;
@@ -20,10 +23,14 @@ export type LeaveRequest = {
 export type LeaveType = {
   leave_type_id: number;
   leave_type_name: string;
-  description?: string | null;
+  description: string | null;
   max_days: number;
   is_paid: boolean;
+  carry_forward: boolean;
+  carry_forward_days: number | null;
   is_active: boolean;
+  created_at: string;
+  updated_at: string;
 };
 
 export type SupervisedEmployee = {

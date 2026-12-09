@@ -36,6 +36,7 @@ app.use("/api/qr", qrRoutes);
 app.use("/api/attendance", attendanceRoutes);
 app.use("/api/designations", designationRoutes);
 app.use("/api/leaves", leaveRoutes);
+app.use("/api/leave-requests", leaveRoutes);
 
 
 export default app;

@@ -1,3 +1,5 @@
+"use client";
+
 import {
   CalendarCheck2,
   ChevronLeft,
@@ -6,101 +8,107 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { getLeaveTypes } from "../../services/leave.service";
+import { useState, useEffect } from "react";
+import type { LeaveType } from "../../types/leaves";
 
-const summaryCards = [
-  {
-    label: "Total Leave Types",
-    value: "12",
-    note: "Configured",
-    tone: "bg-[#f7f9f6]",
-    icon: "✓",
-    iconBg: "bg-[#edf4ea] text-[#6e9a56]",
-  },
-  {
-    label: "Paid Leave Types",
-    value: "08",
-    note: "Full salary",
-    tone: "bg-[#f7f9f6]",
-    icon: "◌",
-    iconBg: "bg-[#edf4ea] text-[#6e9a56]",
-  },
-  {
-    label: "Unpaid Leave Types",
-    value: "04",
-    note: "No deduction policy",
-    tone: "bg-[#f7f9f6]",
-    icon: "◍",
-    iconBg: "bg-[#f9f0f0] text-[#b65d5d]",
-  },
-  {
-    label: "Active Leave Types",
-    value: "10",
-    note: "Currently available",
-    tone: "bg-[#edf4ea]",
-    icon: "✓",
-    iconBg: "bg-[#dfeee0] text-[#3f7d3a]",
-  },
-];
+const generateLeaveCode = (name: string) =>
+  name
+    .split(" ")
+    .map((word) => word[0])
+    .join("")
+    .toUpperCase();
 
-const leaveTypes = [
-  {
-    name: "Annual Leave",
-    code: "AL",
-    maxDays: "14 Days",
-    paid: "PAID",
-    carryForward: "Yes (Max 5)",
-    status: "ACTIVE",
-    statusClass: "bg-[#dff1e3] text-[#357d46]",
-    icon: "✓",
-    iconClass: "bg-[#eef7ef] text-[#6f9b5d]",
-  },
-  {
-    name: "Sick Leave",
-    code: "SL",
-    maxDays: "07 Days",
-    paid: "PAID",
-    carryForward: "No",
-    status: "ACTIVE",
-    statusClass: "bg-[#dff1e3] text-[#357d46]",
-    icon: "+",
-    iconClass: "bg-[#fff0eb] text-[#cc6d4d]",
-  },
-  {
-    name: "Casual Leave",
-    code: "CL",
-    maxDays: "05 Days",
-    paid: "PAID",
-    carryForward: "No",
-    status: "ACTIVE",
-    statusClass: "bg-[#dff1e3] text-[#357d46]",
-    icon: "◌",
-    iconClass: "bg-[#edf3ff] text-[#4a7cc3]",
-  },
-  {
-    name: "Unpaid Leave",
-    code: "UL",
-    maxDays: "No Limit",
-    paid: "UNPAID",
-    carryForward: "No",
-    status: "ACTIVE",
-    statusClass: "bg-[#dff1e3] text-[#357d46]",
-    icon: "○",
-    iconClass: "bg-[#f3f3f3] text-[#7d7d7d]",
-  },
-  {
-    name: "Sabbatical Leave",
-    code: "SBL",
-    maxDays: "30 Days",
-    paid: "PAID",
-    carryForward: "No",
-    status: "INACTIVE",
-    statusClass: "bg-[#f3f3f3] text-[#666666]",
-    icon: "✦",
-    iconClass: "bg-[#f0f0f0] text-[#868686]",
-  },
-];
+const formatMaxDays = (days: number) =>
+  `${Number(days)} ${Number(days) === 1 ? "Day" : "Days"}`;
+
+const formatCarryForward = (
+  carryForward: boolean,
+  carryForwardDays: number | null,
+) => {
+  if (!carryForward) return "No";
+
+  return carryForwardDays != null ? `Yes (Max ${carryForwardDays})` : "Yes";
+};
 
 function LeaveTypes() {
+  const [leaveTypes, setLeaveTypes] = useState<LeaveType[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchLeaveTypes = async () => {
+      try {
+        setIsLoading(true);
+        setError("");
+
+        const response = await getLeaveTypes();
+
+        if (isMounted) {
+          setLeaveTypes(response);
+        }
+      } catch (error) {
+        console.error("Error fetching leave types:", error);
+
+        if (isMounted) {
+          setError("Failed to load leave types. Please try again.");
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+        }
+      }
+    };
+
+    fetchLeaveTypes();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const totalLeaveTypes = leaveTypes.length;
+  const paidLeaveTypes = leaveTypes.filter((leave) => leave.is_paid).length;
+  const unpaidLeaveTypes = leaveTypes.filter((leave) => !leave.is_paid).length;
+  const activeLeaveTypes = leaveTypes.filter((leave) => leave.is_active).length;
+
+  const summaryCards = [
+    {
+      label: "Total Leave Types",
+      value: totalLeaveTypes.toString().padStart(2, "0"),
+      note: "Configured",
+      tone: "bg-[#f7f9f6]",
+      icon: "✓",
+      iconBg: "bg-[#edf4ea] text-[#6e9a56]",
+    },
+    {
+      label: "Paid Leave Types",
+      value: paidLeaveTypes.toString().padStart(2, "0"),
+      note: "Full salary",
+      tone: "bg-[#f7f9f6]",
+      icon: "◌",
+      iconBg: "bg-[#edf4ea] text-[#6e9a56]",
+    },
+    {
+      label: "Unpaid Leave Types",
+      value: unpaidLeaveTypes.toString().padStart(2, "0"),
+      note: "No salary",
+      tone: "bg-[#f7f9f6]",
+      icon: "◍",
+      iconBg: "bg-[#f9f0f0] text-[#b65d5d]",
+    },
+    {
+      label: "Active Leave Types",
+      value: activeLeaveTypes.toString().padStart(2, "0"),
+      note: "Currently available",
+      tone: "bg-[#edf4ea]",
+      icon: "✓",
+      iconBg: "bg-[#dfeee0] text-[#3f7d3a]",
+    },
+  ];
+
   return (
     <section className="flex min-h-full flex-col gap-6 overflow-y-auto bg-[#f6f7f4] p-8">
       <div className="flex items-center justify-between gap-4 bg-[#f5f7f4] p-3">
@@ -181,90 +189,117 @@ function LeaveTypes() {
         </div>
 
         <div className="overflow-hidden rounded-[12px] border border-[#dfe7db] bg-[#f7f8f5]">
-          <table className="min-w-full border-collapse text-left text-[12px]">
-            <thead>
-              <tr className="bg-[#edf3eb] text-[11px] font-bold uppercase tracking-[0.12em] text-[#5d6858]">
-                <th className="px-4 py-3">Leave Type</th>
-                <th className="px-4 py-3">Code</th>
-                <th className="px-4 py-3">Maximum Days</th>
-                <th className="px-4 py-3">Paid / Unpaid</th>
-                <th className="px-4 py-3">Carry Forward</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {leaveTypes.map((leaveType) => (
-                <tr
-                  key={leaveType.code}
-                  className="border-t border-[#e3e7e0] text-sm text-[#1d231d]"
-                >
-                  <td className="px-4 py-4">
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`flex h-8 w-8 items-center justify-center rounded-full ${leaveType.iconClass}`}
-                      >
-                        {leaveType.icon}
-                      </span>
-                      <span className="font-semibold">{leaveType.name}</span>
-                    </div>
-                  </td>
-                  <td className="px-4 py-4 font-medium text-[#4f5850]">
-                    {leaveType.code}
-                  </td>
-                  <td className="px-4 py-4 font-medium text-[#4f5850]">
-                    {leaveType.maxDays}
-                  </td>
-                  <td className="px-4 py-4">
-                    <span
-                      className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${leaveType.paid === "PAID" ? "bg-[#e7f3e4] text-[#3d7f4a]" : "bg-[#f9ebeb] text-[#b04f4f]"}`}
-                    >
-                      {leaveType.paid}
-                    </span>
-                  </td>
-                  <td className="px-4 py-4 font-medium text-[#4f5850]">
-                    {leaveType.carryForward}
-                  </td>
-                  <td className="px-4 py-4">
-                    <span
-                      className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${leaveType.statusClass}`}
-                    >
-                      {leaveType.status}
-                    </span>
-                  </td>
-                  <td className="px-4 py-4">
-                    <div className="flex items-center gap-2 text-[#4f5850]">
-                      <button
-                        type="button"
-                        className="rounded-full p-1.5 hover:bg-[#eef1ed]"
-                        aria-label={`Edit ${leaveType.name}`}
-                      >
-                        <CalendarCheck2 size={14} strokeWidth={2} />
-                      </button>
-                      <button
-                        type="button"
-                        className="rounded-full p-1.5 hover:bg-[#eef1ed]"
-                        aria-label={`View ${leaveType.name}`}
-                      >
-                        <Search size={14} strokeWidth={2} />
-                      </button>
-                      <button
-                        type="button"
-                        className="rounded-full p-1.5 hover:bg-[#eef1ed]"
-                        aria-label={`Delete ${leaveType.name}`}
-                      >
-                        <Trash2 size={14} strokeWidth={2} />
-                      </button>
-                    </div>
-                  </td>
+          {isLoading ? (
+            <div className="flex items-center justify-center py-16">
+              <div className="h-7 w-7 animate-spin rounded-full border-2 border-[#dfe7db] border-t-[#709c58]" />
+              <span className="ml-3 text-sm text-[#586159]">
+                Loading leave types...
+              </span>
+            </div>
+          ) : error ? (
+            <div className="py-12 text-center text-sm text-red-500">
+              {error}
+            </div>
+          ) : (
+            <table className="min-w-full border-collapse text-left text-[12px]">
+              <thead>
+                <tr className="bg-[#edf3eb] text-[11px] font-bold uppercase tracking-[0.12em] text-[#5d6858]">
+                  <th className="px-4 py-3">Leave Type</th>
+                  <th className="px-4 py-3">Code</th>
+                  <th className="px-4 py-3">Maximum Days</th>
+                  <th className="px-4 py-3">Paid / Unpaid</th>
+                  <th className="px-4 py-3">Carry Forward</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {leaveTypes.map((leaveType) => (
+                  <tr
+                    key={leaveType.leave_type_id}
+                    className="border-t border-[#e3e7e0] text-sm text-[#1d231d]"
+                  >
+                    <td className="px-4 py-4">
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={`flex h-8 w-8 items-center justify-center rounded-full ${
+                            leaveType.is_paid
+                              ? "bg-[#eef7ef] text-[#6f9b5d]"
+                              : "bg-[#f9ebeb] text-[#b65d5d]"
+                          }`}
+                        >
+                          {leaveType.is_paid ? "✓" : "○"}
+                        </span>
+                        <span className="font-semibold">
+                          {leaveType.leave_type_name}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-4 py-4 font-medium text-[#4f5850]">
+                      {generateLeaveCode(leaveType.leave_type_name)}
+                    </td>
+                    <td className="px-4 py-4 font-medium text-[#4f5850]">
+                      {formatMaxDays(leaveType.max_days)}
+                    </td>
+                    <td className="px-4 py-4">
+                      <span
+                        className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${
+                          leaveType.is_paid
+                            ? "bg-[#e7f3e4] text-[#3d7f4a]"
+                            : "bg-[#f9ebeb] text-[#b04f4f]"
+                        }`}
+                      >
+                        {leaveType.is_paid ? "PAID" : "UNPAID"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-4 font-medium text-[#4f5850]">
+                      {formatCarryForward(
+                        leaveType.carry_forward,
+                        leaveType.carry_forward_days,
+                      )}
+                    </td>
+                    <td className="px-4 py-4">
+                      <span className="inline-flex rounded-full bg-[#dff1e3] px-2.5 py-1 text-[10px] font-bold uppercase text-[#357d46]">
+                        {leaveType.is_active ? "ACTIVE" : "INACTIVE"}
+                      </span>
+                    </td>
+                    <td className="px-4 py-4">
+                      <div className="flex items-center gap-2 text-[#4f5850]">
+                        <button
+                          type="button"
+                          className="rounded-full p-1.5 hover:bg-[#eef1ed]"
+                          aria-label={`Edit ${leaveType.leave_type_name}`}
+                        >
+                          <CalendarCheck2 size={14} strokeWidth={2} />
+                        </button>
+                        {/* <button
+                          type="button"
+                          className="rounded-full p-1.5 hover:bg-[#eef1ed]"
+                          aria-label={`View ${leaveType.leave_type_name}`}
+                        >
+                          <Search size={14} strokeWidth={2} />
+                        </button> */}
+                        <button
+                          type="button"
+                          className="rounded-full p-1.5 hover:bg-[#eef1ed]"
+                          aria-label={`Delete ${leaveType.leave_type_name}`}
+                        >
+                          <Trash2 size={14} strokeWidth={2} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
 
         <div className="mt-5 flex flex-col gap-3 border-t border-[#dfe7db] pt-4 text-sm text-[#586159] md:flex-row md:items-center md:justify-between">
-          <span>Showing 1-10 of 12 types</span>
+          <span>
+            Showing {leaveTypes.length > 0 ? 1 : 0}-{leaveTypes.length} of{" "}
+            {leaveTypes.length} types
+          </span>
           <div className="flex items-center gap-2">
             <button
               type="button"

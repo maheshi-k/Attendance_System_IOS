@@ -225,6 +225,15 @@ export const getEmployeeByID = async(emp_id) => {
     : employee;
 }
 
+export const getEmployeesBySupervisorID = async(supervisor_id) => {
+  const result = await sql.query(`SELECT * FROM EMP_Emp WHERE supervisor_id = ${supervisor_id} `);
+
+  return result.recordset.map((employee) => ({
+    ...employee,
+    profile_photo: profilePhotoDataUrl(employee.profile_photo),
+  }));
+}
+
 export const UpdateEmployeeByID = async (emp_id, employeeData) => {
   const {
     first_name,

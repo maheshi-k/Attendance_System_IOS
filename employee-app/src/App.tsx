@@ -11,7 +11,8 @@ import { useAuth } from "./context/AuthContext";
 import "react-toastify/dist/ReactToastify.css";
 
 import LoginPage from "./components/auth/LoginPage";
-import ForgotPasswordPage from "./components/auth/ForgotPasswordPage";
+// import ForgotPasswordPage from "./components/auth/ForgotPasswordPage";
+import ForgotPasswordSuportPage from "./components/auth/ForgotPwSupport";
 import ResetPasswordPage from "./components/auth/ResetPasswordPage";
 import HomePage from "./components/home/HomePage";
 import AttendanceHistory from "./pages/AttendanceHistory";
@@ -50,7 +51,7 @@ function App() {
             )
           }
         />
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordSuportPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
 
         <Route path="/attendance/scan" element={<AttendanceScan />} />
