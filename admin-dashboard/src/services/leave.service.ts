@@ -3,6 +3,9 @@ import type {
   LeaveRequest,
   LeaveType,
   SupervisedEmployee,
+  MyLeaveSummary,
+  AllEmployeeLeaveBalancesResponse,
+  AnnualLeaveAllocationResponse,
 } from "../types/leaves";
 
 export type CreateLeaveRequest = {
@@ -12,11 +15,32 @@ export type CreateLeaveRequest = {
   reason?: string;
 };
 
+export type CreateLeaveTypeRequest = {
+  leave_type_name: string;
+  leave_type_code: string | null;
+  description?: string;
+  max_days: number;
+  is_paid: boolean;
+  carry_forward: boolean;
+  carry_forward_days: number | null;
+  is_active: boolean;
+};
+
 export type LeaveSummary = {
   total: number;
   pending: number;
   approved: number;
   rejected: number;
+};
+
+export type UpdateLeaveTypeRequest = {
+  leave_type_name: string;
+  leave_type_code: string | null;
+  description?: string;
+  max_days: number;
+  is_paid: boolean;
+  carry_forward: boolean;
+  carry_forward_days: number | null;
 };
 
 export const getLeaveTypes = async (): Promise<LeaveType[]> => {
@@ -25,9 +49,19 @@ export const getLeaveTypes = async (): Promise<LeaveType[]> => {
   return response.data.data;
 };
 
+export const getAvailableLeaveTypes = async (): Promise<LeaveType[]> => {
+  const response = await api.get("/leaves/leave-types/available");
+  return response.data.data;
+};
+
 export const addLeaveRequest = async (leaveRequest: CreateLeaveRequest) => {
   const response = await api.post("/leaves/leave-requests", leaveRequest);
 
+  return response.data.data;
+};
+
+export const createLeaveType = async (payload: CreateLeaveTypeRequest) => {
+  const response = await api.post("/leaves/leave-types", payload);
   return response.data.data;
 };
 
@@ -88,3 +122,59 @@ export const getSupervisedEmployees = async (): Promise<
 
   return response.data.data;
 };
+
+export const updateLeaveType = async (
+  leave_type_id: number,
+  leaveTypeData: UpdateLeaveTypeRequest,
+) => {
+  const response = await api.put(
+    `/leaves/leave-types/${leave_type_id}`,
+    leaveTypeData,
+  );
+
+  return response.data.data;
+};
+
+export const deleteLeaveType = async (leave_type_id: number) => {
+  const response = await api.delete(`/leaves/leave-types/${leave_type_id}`);
+
+  return response.data.data;
+};
+
+export const getMyLeaveSummary = async (): Promise<MyLeaveSummary> => {
+  const response = await api.get("/leaves/own-leave-manages/summary");
+  return response.data.data;
+};
+
+// export const getLeaveBalancePreview =
+//   async (): Promise<LeaveBalancePreviewResponse> => {
+//     const response = await api.get("/leaves/leave-balances/preview");
+//     return response.data.data;
+//   };
+
+// export const previewLeaveBalanceReconciliationExecution =
+//   async (): Promise<LeaveBalanceReconciliationExecutionPreviewResponse> => {
+//     const response = await api.get(
+//       "/leaves/leave-balances/reconciliation/preview-execution",
+//     );
+//     return response.data.data;
+//   };
+
+export const getAllEmployeesLeaveBalances = async (
+  year: number,
+): Promise<AllEmployeeLeaveBalancesResponse> => {
+  const response = await api.get("/leaves/leave-balances", {
+    params: { year },
+  });
+
+  return response.data.data;
+};
+
+export const generateNextYearLeaveBalances =
+  async (): Promise<AnnualLeaveAllocationResponse> => {
+    const response = await api.post(
+      "/leaves/leave-balances/generate-next-year",
+    );
+
+    return response.data.data;
+  };

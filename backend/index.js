@@ -1,6 +1,9 @@
 import dotenv from "dotenv";
 import app from "./src/app.js";
 import { connectDB } from "./src/config/db.js";
+import {
+  startAnnualLeaveAllocationScheduler,
+} from "./src/services/annualLeaveAllocation.scheduler.js";
 
 dotenv.config();
 
@@ -10,6 +13,8 @@ const startServer = async () => {
   try {
     await connectDB();
 
+    startAnnualLeaveAllocationScheduler();
+    
     app.listen(PORT, () => {
       console.log(`🚀 Server running on port ${PORT}`);
     });

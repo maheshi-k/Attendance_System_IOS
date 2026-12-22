@@ -1,10 +1,18 @@
 import Joi from "joi";
 
+const leaveTypeCode = Joi.string()
+  .max(30)
+  .pattern(/^[A-Z0-9_]+$/)
+  .allow("", null)
+  .optional();
+
 export const createLeaveTypeSchema = Joi.object({
   leave_type_name: Joi.string()
     .trim()
     .max(100)
     .required(),
+
+  leave_type_code: leaveTypeCode,
 
   description: Joi.string()
     .trim()
@@ -37,6 +45,8 @@ export const updateLeaveTypeSchema = Joi.object({
     .trim()
     .max(100)
     .required(),
+
+  leave_type_code: leaveTypeCode,
 
   description: Joi.string()
     .trim()

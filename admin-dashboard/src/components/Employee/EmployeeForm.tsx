@@ -18,14 +18,20 @@ import {
   getEmployeeDesignationHistory,
   updateEmployee,
 } from "../../services/employee.service";
-import type { EmployeeRecord, DesignationHistory } from "../../types/employee";
+import type {
+  DesignationHistory,
+  EmployeeRecord,
+  EmploymentType,
+} from "../../types/employee";
 import type { Supervisor } from "../../services/employee.service";
 import axios from "axios";
 
 type DesignationRow = {
   id: number;
+  isNew: boolean;
   isPresent: boolean;
   effectiveTo: string;
+  employment_type: EmploymentType | null;
   designation?: string;
   effectiveFrom?: string;
 };
@@ -69,7 +75,13 @@ function AddEmployee() {
   const [employee, setEmployee] = useState<EmployeeRecord | null>(null);
   const [loading, setLoading] = useState(isEditing);
   const [designationRows, setDesignationRows] = useState<DesignationRow[]>([
-    { id: 0, isPresent: true, effectiveTo: "" },
+    {
+      id: 0,
+      isNew: true,
+      isPresent: true,
+      effectiveTo: "",
+      employment_type: null,
+    },
   ]);
   const [profilePhoto, setProfilePhoto] = useState<File | null>(null);
   const [employeeCode, setEmployeeCode] = useState("");
@@ -115,16 +127,26 @@ function AddEmployee() {
                 .reverse()
                 .map((history: DesignationHistory, index: number) => ({
                   id: index,
+                  isNew: false,
                   isPresent: history.effective_to == null,
                   effectiveTo: history.effective_to
                     ? new Date(history.effective_to).toISOString().slice(0, 10)
                     : "",
+                  employment_type: history.employment_type,
                   designation: history.designation,
                   effectiveFrom: new Date(history.effective_from)
                     .toISOString()
                     .slice(0, 10),
                 }))
-            : [{ id: 0, isPresent: true, effectiveTo: "" }],
+            : [
+                {
+                  id: 0,
+                  isNew: true,
+                  isPresent: true,
+                  effectiveTo: "",
+                  employment_type: null,
+                },
+              ],
         );
       } catch (error) {
         console.error("Failed to load employee:", error);
@@ -177,12 +199,20 @@ function AddEmployee() {
     employeeData.append("mobile_no_1", form.get("mobile1") as string);
     employeeData.append("mobile_no_2", form.get("mobile2") as string);
     employeeData.append("joining_date", form.get("joiningDate") as string);
-    const designationHistory = designationRows.map((row) => ({
-      designation: form.get(`designation-${row.id}`),
-      effective_from: form.get(`startDate-${row.id}`),
-      effective_to: row.isPresent ? null : form.get(`endDate-${row.id}`),
-      is_present: row.isPresent,
-    }));
+    const designationHistory = designationRows.map((row) => {
+      const employmentType = form.get(`employmentType-${row.id}`);
+
+      return {
+        designation: form.get(`designation-${row.id}`),
+        employment_type:
+          employmentType === "Probation" || employmentType === "Permanent"
+            ? employmentType
+            : null,
+        effective_from: form.get(`startDate-${row.id}`),
+        effective_to: row.isPresent ? null : form.get(`endDate-${row.id}`),
+        is_present: row.isPresent,
+      };
+    });
     const currentDesignation =
       designationHistory.find((history) => history.is_present) ??
       designationHistory[designationHistory.length - 1];
@@ -244,7 +274,13 @@ function AddEmployee() {
   const addDesignation = () => {
     setDesignationRows((rows) => [
       ...rows,
-      { id: rows.length, isPresent: true, effectiveTo: "" },
+      {
+        id: rows.length,
+        isNew: true,
+        isPresent: true,
+        effectiveTo: "",
+        employment_type: null,
+      },
     ]);
   };
 
@@ -471,16 +507,29 @@ function AddEmployee() {
                 </span>
                 Employment Details
               </div>
-              {!isEditing && (
-                <button
-                  type="button"
-                  onClick={addDesignation}
-                  className="flex items-center gap-1.5 rounded-lg border border-[var(--border-dashed)] px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--secondary-soft)]"
+              <button
+                type="button"
+                onClick={addDesignation}
+                className="flex items-center gap-1.5 rounded-lg border border-[var(--border-dashed)] px-3 py-2 text-xs font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--secondary-soft)]"
+              >
+                <Plus size={14} />
+                Add Designation
+              </button>
+            </div>
+            <div className="mb-4 max-w-md">
+              <label className="text-sm font-medium text-[var(--text-primary-light)]">
+                Employment Status
+                <select
+                  required
+                  name="employmentStatus"
+                  defaultValue={employee?.employment_status ?? "Active"}
+                  className="mt-1.5 h-10 w-full rounded-lg bg-[var(--surface-input)] px-3 text-sm text-[var(--text-primary-dark)] outline-none focus:ring-2 focus:ring-[var(--secondary-focus)]"
                 >
-                  <Plus size={14} />
-                  Add Designation
-                </button>
-              )}
+                  <option value="Active">Active</option>
+                  <option value="On Leave">On Leave</option>
+                  <option value="Terminated">Terminated</option>
+                </select>
+              </label>
             </div>
             <div className="flex flex-col gap-4">
               {designationRows.map((row, index) => (
@@ -535,14 +584,16 @@ function AddEmployee() {
                     <label className="text-sm font-medium text-[var(--text-primary-light)]">
                       Employment Type
                       <select
-                        required
-                        name="employmentStatus"
-                        defaultValue={employee?.employment_status ?? "Active"}
+                        required={row.isNew}
+                        name={`employmentType-${row.id}`}
+                        defaultValue={row.employment_type ?? ""}
                         className="mt-1.5 h-10 w-full rounded-lg bg-[var(--surface-input)] px-3 text-sm text-[var(--text-primary-dark)] outline-none focus:ring-2 focus:ring-[var(--secondary-focus)]"
                       >
-                        <option value="Active">Active</option>
-                        <option value="On Leave">On Leave</option>
+                        <option value="" disabled>
+                          Select employment type
+                        </option>
                         <option value="Probation">Probation</option>
+                        <option value="Permanent">Permanent</option>
                       </select>
                     </label>
                     <label className="text-sm font-medium text-[var(--text-primary-light)]">

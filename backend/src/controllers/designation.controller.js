@@ -32,20 +32,26 @@ export const updateEmployeeDesignation = async (req, res) => {
 
     const {
       designation,
+      employment_type,
       effective_from,
     } = req.body;
 
-    if (!designation || !effective_from) {
+    if (
+      !designation ||
+      !effective_from ||
+      !["Probation", "Permanent"].includes(employment_type)
+    ) {
       return res.status(400).json({
         success: false,
         message:
-          "Designation and effective date are required",
+          "Designation, employment type, and effective date are required",
       });
     }
 
     const employee = await changeDesignation(
       id,
       designation,
+      employment_type,
       effective_from
     );
 

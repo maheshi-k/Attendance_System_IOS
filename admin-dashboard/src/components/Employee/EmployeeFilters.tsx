@@ -64,7 +64,7 @@ function EmployeeFilters({
         <FilterSelect
           label="Filter employees by status"
           value={selectedStatus}
-          options={["All Status", "Active", "On Leave", "Probation"]}
+          options={["All Status", "Active", "On Leave", "Terminated"]}
           onChange={(value) =>
             onStatusChange(value as "All Status" | EmployeeStatus)
           }

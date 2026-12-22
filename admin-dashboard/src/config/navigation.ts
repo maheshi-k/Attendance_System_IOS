@@ -15,6 +15,7 @@ type NavigationItem =
       icon: typeof LayoutDashboard;
       path: string;
       permission?: string;
+      role_ids?: number[];
       action?: never;
     }
   | {
@@ -47,17 +48,25 @@ export const menuItems = [
         label: "Request Management",
         path: "/leaves/requests",
         permission: "LEAVE_VIEW",
+        role_ids: [1, 2],
         action: "OPEN_LEAVE_REQUEST_SELECTOR",
       },
       {
         label: "Leave Management",
         path: "/leaves/my-requests",
         permission: "LEAVE_HISTORY_VIEW",
+        role_ids: [1, 2, 3],
       },
       {
         label: "Leave Types",
         path: "/leaves/types",
-        permission: "LEAVE_VIEW",
+        permission: "LEAVE_TYPE_VIEW",
+        role_ids: [1],
+      },
+      {
+        label: "Leave Balances",
+        path: "/leaves/balances",
+        role_ids: [1],
       },
     ],
   },

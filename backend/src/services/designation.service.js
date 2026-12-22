@@ -6,6 +6,7 @@ export const getDesignationHistory = async (emp_id) => {
       designation_history_id,
       emp_id,
       designation,
+      employment_type,
       effective_from,
       effective_to,
       created_at,
@@ -21,6 +22,7 @@ export const getDesignationHistory = async (emp_id) => {
 export const changeDesignation = async (
   emp_id,
   designation,
+  employment_type,
   effective_from
 ) => {
   const transaction = new sql.Transaction();
@@ -86,16 +88,19 @@ export const changeDesignation = async (
     await transaction.request()
       .input("emp_id", sql.Int, emp_id)
       .input("designation", sql.VarChar(100), designation)
+      .input("employment_type", sql.VarChar(20), employment_type)
       .input("effective_from", sql.Date, effective_from)
       .query(`
         INSERT INTO EMP_DesignationHistory (
           emp_id,
           designation,
+          employment_type,
           effective_from
         )
         VALUES (
           @emp_id,
           @designation,
+          @employment_type,
           @effective_from
         )
       `);

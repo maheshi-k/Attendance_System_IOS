@@ -1,0 +1,17 @@
+CREATE UNIQUE INDEX UX_LEAVE_EmployeeBalance_Employee_Type_Year
+ON LEAVE_EmployeeBalance (
+    emp_id,
+    leave_type_id,
+    leave_year
+);
+
+  UPDATE LEAVE_LeaveType
+SET
+    carry_forward = 0,
+    carry_forward_days = NULL,
+    updated_at = GETDATE();
+
+npm run migrate:leave-holidays
+
+  DROP INDEX UX_LEAVE_EmployeeBalance_Employee_Type_Year
+ON dbo.LEAVE_EmployeeBalance;

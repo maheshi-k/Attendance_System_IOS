@@ -1,5 +1,11 @@
 import Joi from "joi";
 
+export const employeeStatusSchema = Joi.string().valid(
+  "Active",
+  "On Leave",
+  "Terminated",
+);
+
 const designationHistorySchema = Joi.object({
   designation: Joi.string()
     .trim()
@@ -7,7 +13,8 @@ const designationHistorySchema = Joi.object({
     .required(),
 
   employment_type: Joi.string()
-    .valid("Full-Time", "Part-Time", "Contract")
+    .valid("Probation", "Permanent")
+    .allow(null)
     .required(),
 
   effective_from: Joi.date()
@@ -18,6 +25,32 @@ const designationHistorySchema = Joi.object({
     .iso()
     .allow(null)
     .optional(),
+
+  is_present: Joi.boolean().optional(),
+});
+
+const designationHistoryJsonSchema = Joi.string().custom((value, helpers) => {
+  let history;
+
+  try {
+    history = JSON.parse(value);
+  } catch {
+    return helpers.message({
+      custom: "designation_history must be valid JSON",
+    });
+  }
+
+  const { error } = Joi.array()
+    .items(designationHistorySchema)
+    .validate(history, { abortEarly: false });
+
+  if (error) {
+    return helpers.message({
+      custom: error.details.map((detail) => detail.message).join("; "),
+    });
+  }
+
+  return value;
 });
 
 export const createEmployeeSchema = Joi.object({
@@ -74,9 +107,12 @@ export const createEmployeeSchema = Joi.object({
     .allow(null, "")
     .optional(),
 
-  employment_status: Joi.string()
-    .valid("Active", "On Leave", "Probation")
-    .required(),
+  employment_status: employeeStatusSchema.required(),
+
+  employment_type: Joi.string()
+    .valid("Probation", "Permanent")
+    .allow(null)
+    .optional(),
 
   mobile_no_1: Joi.string()
     .pattern(/^07\d{8}$/)
@@ -105,13 +141,29 @@ export const createEmployeeSchema = Joi.object({
     .optional()
     .allow(null, ""),
 
-  joining_date: Joi.date()
-    .iso()
+  joining_date: Joi.string()
+    .pattern(/^\d{4}-\d{2}-\d{2}$/)
+    .custom((value, helpers) => {
+      const [year, month, day] = value.split("-").map(Number);
+      const date = new Date(Date.UTC(year, month - 1, day));
+
+      if (
+        date.getUTCFullYear() !== year ||
+        date.getUTCMonth() !== month - 1 ||
+        date.getUTCDate() !== day
+      ) {
+        return helpers.message({
+          custom: "joining_date must be a valid date in YYYY-MM-DD format",
+        });
+      }
+
+      return value;
+    })
     .required(),
 
   designation: Joi.string().required(),
 
-  designation_history: Joi.string().optional().allow(""),
+  designation_history: designationHistoryJsonSchema.optional().allow(""),
 
   is_present: Joi.boolean().default(true),
 
@@ -209,16 +261,19 @@ export const updateEmployeeSchema = Joi.object({
     .optional()
     .allow(null, ""),
 
-  employment_status: Joi.string()
-    .valid("Active", "On Leave", "Probation")
-    .required(),
+  employment_status: employeeStatusSchema.required(),
+
+  employment_type: Joi.string()
+    .valid("Probation", "Permanent")
+    .allow(null)
+    .optional(),
 
   designation: Joi.string()
     .trim()
     .max(100)
     .required(),
 
-  designation_history: Joi.string().optional().allow(""),
+  designation_history: designationHistoryJsonSchema.optional().allow(""),
 
   is_present: Joi.boolean().default(true),
 

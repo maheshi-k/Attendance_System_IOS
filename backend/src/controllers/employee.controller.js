@@ -1,4 +1,5 @@
 import { getAllEmployees, createEmployee, getEmployeeByID, UpdateEmployeeByID ,updateEmployeeStatus, getEmployeeByStatus, deleteEmployee, getActiveEmployeeCount , getMyProfile, updateMyProfile , getAllSupervisors, getEmployeesBySupervisorID} from "../services/employee.service.js";
+import { employeeStatusSchema } from "../validators/employee.validator.js";
 
 export const getEmployee = async (req, res) => {
     try{
@@ -120,6 +121,7 @@ export const updateEmployee = async (req, res) => {
       role_id,
       supervisor_id,
       employment_status,
+      employment_type,
       mobile_no_1,
       mobile_no_2,
       joining_date,
@@ -154,6 +156,7 @@ export const updateEmployee = async (req, res) => {
       supervisor_id,
       profile_photo: req.file?.buffer,
       employment_status,
+      employment_type,
       mobile_no_1,
       mobile_no_2,
       joining_date,
@@ -298,6 +301,14 @@ export const deleteEmployeeByID = async (req, res) => {
 export const getEmployeeByStatusController = async (req, res) => {
     try{
       const { status } = req.params;
+      const { error } = employeeStatusSchema.validate(status);
+
+      if (error) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid employment status",
+        });
+      }
 
       const employees = await getEmployeeByStatus(status);
 
