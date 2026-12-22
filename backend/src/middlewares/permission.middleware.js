@@ -38,3 +38,21 @@ export const requirePermission = (permissionCode) => {
     }
   };
 };
+
+export const requireAdminRole = (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({
+      success: false,
+      message: "Please log in to continue.",
+    });
+  }
+
+  if (Number(req.user.role_id) !== 1) {
+    return res.status(403).json({
+      success: false,
+      message: "Only admins can access this resource",
+    });
+  }
+
+  next();
+};

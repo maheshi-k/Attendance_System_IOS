@@ -1,4 +1,5 @@
-export type EmployeeStatus = "Active" | "On Leave" | "Probation";
+export type EmploymentType = "Probation" | "Permanent";
+export type EmployeeStatus = "Active" | "On Leave" | "Terminated";
 
 export type EmployeeRecord = {
   emp_id: number;
@@ -58,6 +59,7 @@ export type DesignationHistory = {
   designation_history_id?: number;
   emp_id?: number;
   designation: string;
+  employment_type: EmploymentType | null;
   effective_from: string;
   effective_to: string | null;
   created_at?: string;

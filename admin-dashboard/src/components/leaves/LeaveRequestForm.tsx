@@ -2,7 +2,10 @@ import { CalendarDays } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "react-toastify";
 import CommonForm, { type CommonFormField } from "../common/CommonForm";
-import { addLeaveRequest, getLeaveTypes } from "../../services/leave.service";
+import {
+  addLeaveRequest,
+  getAvailableLeaveTypes,
+} from "../../services/leave.service";
 import type { LeaveType } from "../../types/leaves";
 
 type LeaveRequestFormProps = {
@@ -16,7 +19,7 @@ function LeaveRequestForm({ onClose, onSaved }: LeaveRequestFormProps) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    getLeaveTypes()
+    getAvailableLeaveTypes()
       .then(setLeaveTypes)
       .catch(() => toast.error("Failed to load leave types"))
       .finally(() => setLoading(false));

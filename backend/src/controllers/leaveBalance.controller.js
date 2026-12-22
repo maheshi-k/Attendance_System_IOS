@@ -1,4 +1,12 @@
-import { getEmployeeLeaveBalances } from "../services/leaveBalance.service.js";
+import {
+  getEmployeeLeaveBalances,
+  getAllEmployeesLeaveBalances,
+} from "../services/leaveBalance.service.js";
+import { getLeaveBalancePreview } from "../services/leaveReconciliation.service.js";
+import {
+  previewLeaveBalanceReconciliationExecution,
+} from "../services/leaveReconciliationExecution.service.js";
+import { generateAnnualLeaveBalances } from "../services/annualLeaveAllocation.service.js";
 
 export const getEmployeeBalances = async (req, res) => {
   try {
@@ -30,6 +38,77 @@ export const getEmployeeBalances = async (req, res) => {
     res.status(500).json({
       success: false,
       message: "Failed to get employee leave balances",
+    });
+  }
+};
+
+export const getAllEmployeesLeaveBalance = async (req, res) => {
+  try {
+    const leave_year = req.query.year
+      ? Number(req.query.year)
+      : new Date().getFullYear();
+
+    const balances = await getAllEmployeesLeaveBalances(leave_year);
+
+    return res.status(200).json({
+      success: true,
+      data: balances,
+    });
+  } catch (error) {
+    console.error("Error fetching all employees' leave balances:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch leave balances",
+    });
+  }
+};
+
+export const previewLeaveBalanceReconciliation = async (req, res) => {
+  try {
+    const result =
+      await previewLeaveBalanceReconciliationExecution();
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.error(
+      "Error previewing leave balance reconciliation:",
+      error,
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to preview leave balance reconciliation.",
+    });
+  }
+};
+
+export const generateNextYearLeaveBalances = async (req, res) => {
+  try {
+    const currentYear = Number(
+      new Intl.DateTimeFormat("en", {
+        year: "numeric",
+        timeZone: "Asia/Colombo",
+      }).format(new Date()),
+    );
+
+    const targetYear = currentYear + 1;
+
+    const result = await generateAnnualLeaveBalances(targetYear);
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.error("Error generating next year's leave balances:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: error.message || "Failed to generate next year's leave balances",
     });
   }
 };

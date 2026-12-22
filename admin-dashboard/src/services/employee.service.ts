@@ -2,6 +2,7 @@ import api from "../api/axios";
 import type {
   EmployeeRecord,
   EmployeeStatus,
+  EmploymentType,
   DesignationHistory,
 } from "../types/employee";
 
@@ -98,10 +99,12 @@ export const getEmployeeDesignationHistory = async (
 export const updateEmployeeDesignation = async (
   emp_id: number,
   designation: string,
+  employment_type: EmploymentType,
   effective_from: string,
 ) => {
   const response = await api.post(`/designations/${emp_id}/update`, {
     designation,
+    employment_type,
     effective_from,
   });
 

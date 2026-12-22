@@ -1,16 +1,30 @@
 import { Save, X } from "lucide-react";
-import type { FormEvent, ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 export type CommonFormField = {
   name: string;
   label: string;
-  type?: "date" | "time" | "text" | "select" | "textarea";
+  type?:
+    | "date"
+    | "time"
+    | "text"
+    | "number"
+    | "select"
+    | "textarea"
+    | "checkbox";
   required?: boolean;
   disabled?: boolean;
-  defaultValue?: string | number;
+  defaultValue?: string | number | boolean;
   placeholder?: string;
   options?: Array<{ label: string; value: string | number }>;
   icon?: ReactNode;
+  min?: number;
+  max?: number;
+  step?: number;
+  visibleWhen?: {
+    field: string;
+    value: boolean;
+  };
 };
 
 type CommonFormProps = {
@@ -34,6 +48,24 @@ function CommonForm({
   saving = false,
   submitDisabled = false,
 }: CommonFormProps) {
+  const [checkboxValues, setCheckboxValues] = useState<Record<string, boolean>>(
+    () =>
+      Object.fromEntries(
+        fields
+          .filter((field) => field.type === "checkbox")
+          .map((field) => [field.name, Boolean(field.defaultValue)]),
+      ),
+  );
+
+  const visibleFields = fields.filter((field) => {
+    if (!field.visibleWhen) return true;
+
+    return checkboxValues[field.visibleWhen.field] === field.visibleWhen.value;
+  });
+
+  const controlClass =
+    "mt-1.5 h-10 w-full rounded-lg bg-[var(--surface-input)] px-3 text-sm text-[var(--text-primary-dark)] outline-none focus:ring-2 focus:ring-[var(--secondary-focus)]";
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/20 p-4 backdrop-blur-[2px]">
       <button
@@ -42,6 +74,7 @@ function CommonForm({
         className="absolute inset-0 cursor-default"
         onClick={onClose}
       />
+
       <section
         role="dialog"
         aria-modal="true"
@@ -60,6 +93,7 @@ function CommonForm({
               {title}
             </h1>
           </div>
+
           <button
             type="button"
             aria-label={`Close ${title}`}
@@ -77,12 +111,35 @@ function CommonForm({
         >
           <fieldset className="rounded-2xl border border-[var(--border-muted)] bg-[var(--surface-primary)] p-5 md:col-span-2">
             <legend className="sr-only">{title} information</legend>
+
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {fields.map((field) => {
-                const controlClass =
-                  "mt-1.5 h-10 w-full rounded-lg bg-[var(--surface-input)] px-3 text-sm text-[var(--text-primary-dark)] outline-none focus:ring-2 focus:ring-[var(--secondary-focus)]";
+              {visibleFields.map((field) => {
                 const wrapperClass =
                   field.type === "textarea" ? "md:col-span-2" : "";
+
+                if (field.type === "checkbox") {
+                  return (
+                    <label
+                      key={field.name}
+                      className={`flex min-h-10 cursor-pointer items-center gap-3 rounded-lg border border-[var(--border-muted)] px-3 py-2 text-sm font-medium text-[var(--text-primary-light)] ${wrapperClass}`}
+                    >
+                      <input
+                        type="checkbox"
+                        name={field.name}
+                        disabled={field.disabled}
+                        defaultChecked={Boolean(field.defaultValue)}
+                        onChange={(event) =>
+                          setCheckboxValues((previous) => ({
+                            ...previous,
+                            [field.name]: event.target.checked,
+                          }))
+                        }
+                        className="h-4 w-4 accent-[var(--secondary-action)]"
+                      />
+                      {field.label}
+                    </label>
+                  );
+                }
 
                 return (
                   <label
@@ -90,12 +147,16 @@ function CommonForm({
                     className={`text-sm font-medium text-[var(--text-primary-light)] ${wrapperClass}`}
                   >
                     {field.label}
+
                     {field.type === "textarea" ? (
                       <textarea
                         required={field.required}
                         name={field.name}
-                        defaultValue={field.defaultValue}
+                        defaultValue={
+                          field.defaultValue as string | number | undefined
+                        }
                         placeholder={field.placeholder}
+                        disabled={field.disabled}
                         className={`${controlClass} h-24 py-2`}
                       />
                     ) : field.type === "select" ? (
@@ -103,13 +164,18 @@ function CommonForm({
                         required={field.required}
                         name={field.name}
                         disabled={field.disabled}
-                        defaultValue={field.defaultValue ?? ""}
+                        defaultValue={
+                          typeof field.defaultValue === "boolean"
+                            ? ""
+                            : (field.defaultValue ?? "")
+                        }
                         className={controlClass}
                       >
                         <option value="">
                           {field.placeholder ??
                             `Select ${field.label.toLowerCase()}`}
                         </option>
+
                         {field.options?.map((option) => (
                           <option key={option.value} value={option.value}>
                             {option.label}
@@ -123,13 +189,19 @@ function CommonForm({
                             {field.icon}
                           </span>
                         )}
+
                         <input
                           required={field.required}
                           type={field.type ?? "text"}
                           name={field.name}
                           disabled={field.disabled}
-                          defaultValue={field.defaultValue}
+                          defaultValue={
+                            field.defaultValue as string | number | undefined
+                          }
                           placeholder={field.placeholder}
+                          min={field.min}
+                          max={field.max}
+                          step={field.step}
                           className={
                             field.icon ? `${controlClass} pl-9` : controlClass
                           }
@@ -150,6 +222,7 @@ function CommonForm({
             >
               Cancel
             </button>
+
             <button
               type="submit"
               disabled={saving || submitDisabled}

@@ -16,6 +16,25 @@ function Sidebar({ isOpen, onClose, onLogout }: SidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const [expandedMenu, setExpandedMenu] = useState<string | null>(null);
+
+  const userRoleId = useMemo(() => {
+    const storedEmployee = localStorage.getItem("attendance_employee");
+
+    if (!storedEmployee) return null;
+
+    try {
+      const employee = JSON.parse(storedEmployee) as {
+        role_id?: number | string;
+      };
+
+      const roleId = Number(employee.role_id);
+
+      return Number.isInteger(roleId) ? roleId : null;
+    } catch {
+      return null;
+    }
+  }, [location.pathname]);
+
   const [isLeaveRequestSelectorOpen, setIsLeaveRequestSelectorOpen] =
     useState(false);
 
@@ -91,11 +110,17 @@ function Sidebar({ isOpen, onClose, onLogout }: SidebarProps) {
             const Icon = item.icon;
 
             if (item.children) {
-              const visibleChildren = item.children.filter(
-                (child) =>
+              const visibleChildren = item.children.filter((child) => {
+                const hasPermission =
                   !child.permission ||
-                  userPermissions.includes(child.permission),
-              );
+                  userPermissions.includes(child.permission);
+
+                const hasRole =
+                  !child.role_ids ||
+                  (userRoleId !== null && child.role_ids.includes(userRoleId));
+
+                return hasPermission && hasRole;
+              });
 
               if (!visibleChildren.length) {
                 return null;
@@ -292,11 +317,18 @@ function Sidebar({ isOpen, onClose, onLogout }: SidebarProps) {
               const Icon = item.icon;
 
               if (item.children) {
-                const visibleChildren = item.children.filter(
-                  (child) =>
+                const visibleChildren = item.children.filter((child) => {
+                  const hasPermission =
                     !child.permission ||
-                    userPermissions.includes(child.permission),
-                );
+                    userPermissions.includes(child.permission);
+
+                  const hasRole =
+                    !child.role_ids ||
+                    (userRoleId !== null &&
+                      child.role_ids.includes(userRoleId));
+
+                  return hasPermission && hasRole;
+                });
 
                 if (!visibleChildren.length) {
                   return null;

@@ -7,7 +7,7 @@ const statusStyles: Record<EmployeeStatus, string> = {
   "On Leave":
     "border-[rgba(98,94,88,0.2)] bg-[rgba(229,223,215,0.5)] text-[#625e58]",
 
-  Probation:
+  Terminated:
     "border-[rgba(186,26,26,0.2)] bg-[rgba(255,218,214,0.5)] text-[#ba1a1a]",
 };
 

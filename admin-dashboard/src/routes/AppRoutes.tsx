@@ -5,6 +5,7 @@ import Attendance from "../components/Attendance/Attendance";
 import Employee from "../components/Employee/Employee";
 import AddEmployee from "../components/Employee/EmployeeForm";
 import LeaveRequests from "../components/leaves/LeaveRequests";
+import LeaveBalances from "../components/leaves/LeaveBalances";
 import MyLeaveRequests from "../components/leaves/MyLeaveRequests";
 import LeaveTypes from "../components/leaves/LeaveTypes";
 import Settings from "../components/Settings";
@@ -14,10 +15,16 @@ import NotFound from "../components/NotFound";
 import ProtectedRoute from "./ProtectedRoute";
 
 import { menuItems, bottomItems } from "../config/navigation";
-import { getStoredPermissions } from "../auth/authStorage";
+import { getStoredPermissions, getStoredEmployee } from "../auth/authStorage";
 
 function AppRoutes() {
   const permissions = getStoredPermissions();
+
+  const employee = getStoredEmployee<{
+    role_id?: number | string;
+  }>();
+
+  const userRoleId = Number(employee?.role_id);
 
   const accessiblePaths = [
     ...menuItems.flatMap((item) => {
@@ -27,10 +34,17 @@ function AppRoutes() {
 
       if (item.children) {
         return item.children
-          .filter(
-            (child) =>
-              !child.permission || permissions.includes(child.permission),
-          )
+          .filter((child) => {
+            const hasPermission =
+              !child.permission || permissions.includes(child.permission);
+
+            const hasRole =
+              !child.role_ids ||
+              (Number.isInteger(userRoleId) &&
+                child.role_ids.includes(userRoleId));
+
+            return hasPermission && hasRole;
+          })
           .map((child) => child.path)
           .filter((path): path is string => Boolean(path));
       }
@@ -110,6 +124,18 @@ function AppRoutes() {
             redirectTo={defaultPath}
           >
             <LeaveRequests />
+          </ProtectedRoute>
+        }
+      />
+
+      <Route
+        path="/leaves/balances"
+        element={
+          <ProtectedRoute
+            allowed={canAccess("/leaves/balances")}
+            redirectTo={defaultPath}
+          >
+            <LeaveBalances />
           </ProtectedRoute>
         }
       />
