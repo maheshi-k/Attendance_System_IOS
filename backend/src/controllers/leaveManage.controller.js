@@ -1,7 +1,7 @@
 import {
   getLeaveHistoryByEmpID,
   getMyLeaveSummary as getMyLeaveSummaryService,
-} from "../services/leaveManage.service.js";
+} from "../services/leave/leaveManage.service.js";
 
 export const getLeaveHistoryControllerByEmpId = async (req, res) => {
   try {

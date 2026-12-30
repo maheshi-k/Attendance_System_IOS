@@ -212,6 +212,14 @@ function EmployeeDrawer({ employee, onClose }: EmployeeDrawerProps) {
                   </div>
                   <div>
                     <dt className="uppercase text-[#817c78]">
+                      Employment Type
+                    </dt>
+                    <dd className="mt-1 font-medium text-[#1c1b1b]">
+                      {employee.employment_type || "-"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="uppercase text-[#817c78]">
                       Supervisor Name
                     </dt>
                     <dd className="mt-1 font-medium text-[#1c1b1b]">

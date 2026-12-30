@@ -1,12 +1,13 @@
 import {
   getEmployeeLeaveBalances,
   getAllEmployeesLeaveBalances,
-} from "../services/leaveBalance.service.js";
-import { getLeaveBalancePreview } from "../services/leaveReconciliation.service.js";
+} from "../services/leave/leaveBalance.service.js";
+import { getLeaveBalancePreview } from "../services/leave/leaveReconciliation.service.js";
 import {
   previewLeaveBalanceReconciliationExecution,
-} from "../services/leaveReconciliationExecution.service.js";
-import { generateAnnualLeaveBalances } from "../services/annualLeaveAllocation.service.js";
+  executeLeaveBalanceReconciliation,
+} from "../services/leave/leaveReconciliationExecution.service.js";
+import { generateAnnualLeaveBalances } from "../services/leave/annualLeaveAllocation.service.js";
 
 export const getEmployeeBalances = async (req, res) => {
   try {
@@ -82,6 +83,28 @@ export const previewLeaveBalanceReconciliation = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to preview leave balance reconciliation.",
+    });
+  }
+};
+
+export const runLeaveBalanceReconciliation = async (req, res) => {
+  try {
+    const result =
+      await executeLeaveBalanceReconciliation();
+
+    return res.status(200).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    console.error(
+      "Error executing leave balance reconciliation:",
+      error,
+    );
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to execute leave balance reconciliation.",
     });
   }
 };

@@ -1,7 +1,14 @@
 import {
   getDesignationHistory,
   changeDesignation,
-} from "../services/designation.service.js";
+} from "../services/designation/designation.service.js";
+
+const isDesignationValidationError = (error) =>
+  error?.code === "EMPLOYMENT_HISTORY_OVERLAP" ||
+  String(error?.message ?? "").startsWith("Invalid employment history") ||
+  String(error?.message ?? "").startsWith("Invalid employment type at employment history") ||
+  String(error?.message ?? "").startsWith("Employment history effective_to precedes effective_from") ||
+  String(error?.message ?? "").startsWith("Employment history periods overlap");
 
 export const getEmployeeDesignationHistory = async (req, res) => {
   try {
@@ -65,8 +72,15 @@ export const updateEmployeeDesignation = async (req, res) => {
       "Error updating designation:",
       error
     );
+    if (isDesignationValidationError(error)) {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+        code: error.code ?? "EMPLOYMENT_HISTORY_VALIDATION_FAILED",
+      });
+    }
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: error.message || "Failed to update designation",
     });

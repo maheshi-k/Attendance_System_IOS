@@ -28,16 +28,14 @@ export const createLeaveTypeSchema = Joi.object({
     .default(true),
 
   carry_forward: Joi.boolean()
+    .valid(false)
     .default(false),
 
-  carry_forward_days: Joi.when("carry_forward", {
-    is: true,
-    then: Joi.number()
-      .min(0)
-      .max(Joi.ref("max_days"))
-      .required(),
-    otherwise: Joi.valid(null, 0).default(null),
-  }),
+  carry_forward_days: Joi.valid(null, 0)
+    .default(null),
+
+  is_active: Joi.boolean()
+    .default(true),
 });
 
 export const updateLeaveTypeSchema = Joi.object({
@@ -62,14 +60,9 @@ export const updateLeaveTypeSchema = Joi.object({
     .required(),
 
   carry_forward: Joi.boolean()
-    .required(),
+    .valid(false)
+    .default(false),
 
-  carry_forward_days: Joi.when("carry_forward", {
-    is: true,
-    then: Joi.number()
-      .min(0)
-      .max(Joi.ref("max_days"))
-      .required(),
-    otherwise: Joi.valid(null, 0).default(null),
-  }),
+  carry_forward_days: Joi.valid(null, 0)
+    .default(null),
 });

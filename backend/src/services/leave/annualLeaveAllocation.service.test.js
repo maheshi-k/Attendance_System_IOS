@@ -12,13 +12,32 @@ const employees = [
     emp_id: 2,
     joining_date: "2026-08-15",
     employment_status: "Active",
-    employment_type: "Probation",
   },
   {
     emp_id: 3,
     joining_date: "2028-06-15",
     employment_status: "Active",
+  },
+];
+
+const employmentHistories = [
+  {
+    emp_id: 1,
+    employment_type: "Permanent",
+    effective_from: "2024-01-15",
+    effective_to: null,
+  },
+  {
+    emp_id: 2,
     employment_type: "Probation",
+    effective_from: "2026-08-15",
+    effective_to: null,
+  },
+  {
+    emp_id: 3,
+    employment_type: "Probation",
+    effective_from: "2028-06-15",
+    effective_to: null,
   },
 ];
 
@@ -31,6 +50,7 @@ const leaveTypes = [
 
 const createDependencies = ({
   employees: employeeData = employees,
+  employmentHistories: employmentHistoryData = employmentHistories,
   leaveTypes: leaveTypeData = leaveTypes,
   existingBalances = [],
 } = {}) => {
@@ -68,6 +88,7 @@ const createDependencies = ({
       }),
 
       getEmployees: async () => employeeData,
+      getEmploymentHistories: async () => employmentHistoryData,
 
       getLeaveTypes: async () => leaveTypeData,
 
@@ -113,8 +134,8 @@ test("generates balances for eligible employees", async () => {
   assert.equal(result.success, true);
   assert.equal(result.target_year, 2027);
   assert.equal(result.employees_processed, 2);
-  assert.equal(result.inserted_count, 6);
-  assert.equal(result.skipped_count, 0);
+  assert.equal(result.inserted_count, 5);
+  assert.equal(result.skipped_count, 1);
   assert.equal(mock.committed, true);
   assert.equal(mock.rolledBack, false);
 });
@@ -133,10 +154,7 @@ test("calculates the correct 2027 Annual allocation", async () => {
       balance.emp_id,
       balance.allocated_days,
     ]),
-    [
-      [1, 14],
-      [2, 7],
-    ],
+    [[1, 14]],
   );
 });
 
@@ -149,7 +167,16 @@ test("includes employees on probation in leave allocation", async () => {
     (balance) => balance.emp_id === 2,
   );
 
-  assert.equal(probationBalances.length, 3);
+  assert.deepEqual(
+    probationBalances.map((balance) => [
+      balance.leave_type_id,
+      balance.allocated_days,
+    ]),
+    [
+      [2, 6],
+      [3, 0],
+    ],
+  );
 });
 
 test("excludes employees who joined after the target year", async () => {
@@ -294,6 +321,14 @@ test("does not commit or roll back a transaction owned by the caller", async () 
   const mockDependencies = {
     getEmployees: async () => [
       { emp_id: 1, joining_date: "2024-01-15" },
+    ],
+    getEmploymentHistories: async () => [
+      {
+        emp_id: 1,
+        employment_type: "Permanent",
+        effective_from: "2024-01-15",
+        effective_to: null,
+      },
     ],
 
     getLeaveTypes: async () => [

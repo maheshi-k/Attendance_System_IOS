@@ -4,6 +4,7 @@ type StatCardsProps = {
   presentCount: number;
   lateCount: number;
   absentCount: number;
+  approvedLeaveCount: number;
   attendanceRate: number;
   loading: boolean;
 };
@@ -12,6 +13,7 @@ function StatCards({
   presentCount,
   lateCount,
   absentCount,
+  approvedLeaveCount,
   attendanceRate,
   loading,
 }: StatCardsProps) {
@@ -35,7 +37,9 @@ function StatCards({
     {
       label: "Absent",
       value: value(absentCount),
-      note: "Including approved leave",
+      note: loading
+        ? "Including approved leave"
+        : `Including ${approvedLeaveCount} approved leave${approvedLeaveCount === 1 ? "" : "s"}`,
       icon: CircleX,
       iconClass: "bg-[#e8e9e9] text-[#625e58]",
     },

@@ -43,6 +43,7 @@ test("only MISSING_BALANCE records become reconciliation candidates", () => {
   assert.equal(candidates.length, 1);
 
   assert.deepEqual(candidates[0], {
+    candidate_type: "INSERT_MISSING_BALANCE",
     emp_id: 5,
     leave_type_id: 1,
     leave_year: 2026,
@@ -86,12 +87,14 @@ test("candidates are collected from multiple employees", () => {
 
   assert.deepEqual(candidates, [
     {
+      candidate_type: "INSERT_MISSING_BALANCE",
       emp_id: 5,
       leave_type_id: 1,
       leave_year: 2026,
       allocated_days: 14,
     },
     {
+      candidate_type: "INSERT_MISSING_BALANCE",
       emp_id: 6,
       leave_type_id: 2,
       leave_year: 2027,
@@ -210,16 +213,59 @@ test("candidate details preserve employee, leave type, year and allocation", () 
 
   assert.deepEqual(candidates, [
     {
+      candidate_type: "INSERT_MISSING_BALANCE",
       emp_id: 16,
       leave_type_id: 3,
       leave_year: 2026,
       allocated_days: 10,
     },
     {
+      candidate_type: "INSERT_MISSING_BALANCE",
       emp_id: 16,
       leave_type_id: 3,
       leave_year: 2027,
       allocated_days: 10,
+    },
+  ]);
+});
+
+test("safe allocation mismatches become update candidates", () => {
+  const preview = {
+    employees: [
+      {
+        employee_id: 9,
+        records: [
+          {
+            leave_year: 2026,
+            leave_type_id: 2,
+            expected_allocation: 6,
+            approved_usage: 2,
+            pending_usage: 1,
+            proposed_action: "REVIEW_REQUIRED",
+            reason: "Existing allocated days differ from the expected allocation.",
+            existing_balance: {
+              leave_balance_id: 11,
+              allocated_days: 7,
+              carried_forward_days: 0,
+              used_days: 2,
+            },
+            duplicate_balances: [],
+          },
+        ],
+      },
+    ],
+  };
+
+  const candidates =
+    getLeaveBalanceReconciliationCandidates(preview);
+
+  assert.deepEqual(candidates, [
+    {
+      candidate_type: "UPDATE_ALLOCATION_MISMATCH",
+      emp_id: 9,
+      leave_type_id: 2,
+      leave_year: 2026,
+      allocated_days: 6,
     },
   ]);
 });

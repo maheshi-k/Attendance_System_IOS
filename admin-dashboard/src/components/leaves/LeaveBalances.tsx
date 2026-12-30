@@ -68,6 +68,7 @@ function LeaveBalances() {
     } finally {
       setIsRefreshing(false);
     }
+    window.location.reload();
   };
 
   const handleGenerateNextYear = async () => {
@@ -135,7 +136,19 @@ function LeaveBalances() {
     ) ?? 0;
 
   const formatDays = (days: number) => {
-    return Number(days).toFixed(2).replace(/\.00$/, "");
+    const numericDays = Number(days);
+
+    if (!Number.isFinite(numericDays)) {
+      return "0";
+    }
+
+    const roundedToHalfDay = Math.round(numericDays * 2) / 2;
+
+    if (Number.isInteger(roundedToHalfDay)) {
+      return String(roundedToHalfDay);
+    }
+
+    return roundedToHalfDay.toFixed(1);
   };
 
   const currentYear = new Date().getFullYear();
@@ -378,6 +391,7 @@ function LeaveBalances() {
                     <th className="px-4 py-3">Employee</th>
                     <th className="px-4 py-3">Joining Date</th>
                     <th className="px-4 py-3">Employment Status</th>
+                    <th className="px-4 py-3">Employment Type</th>
                     <th className="px-4 py-3">Leave Records</th>
                   </tr>
                 </thead>
@@ -434,6 +448,10 @@ function LeaveBalances() {
                             </td>
 
                             <td className="px-4 py-4 text-[#4f5850]">
+                              {employee.employment_type || "—"}
+                            </td>
+
+                            <td className="px-4 py-4 text-[#4f5850]">
                               {employee.balances.length}
                             </td>
                           </tr>
@@ -441,7 +459,7 @@ function LeaveBalances() {
                           {/* Expanded Leave Balances */}
                           {isExpanded && (
                             <tr>
-                              <td colSpan={5} className="bg-[#f0f3ed] p-4">
+                              <td colSpan={6} className="bg-[#f0f3ed] p-4">
                                 {employee.balances.length > 0 ? (
                                   <div className="overflow-x-auto rounded-[10px] border border-[#dfe7db] bg-[#fafbf9]">
                                     <table className="w-full min-w-[750px] border-collapse text-left text-[12px]">
@@ -490,7 +508,12 @@ function LeaveBalances() {
 
                                             <td className="px-4 py-3 font-semibold text-[#4d7c3d]">
                                               {formatDays(
-                                                balance.available_days,
+                                                Math.max(
+                                                  0,
+                                                  Number(
+                                                    balance.available_days ?? 0,
+                                                  ),
+                                                ),
                                               )}{" "}
                                               Days
                                             </td>

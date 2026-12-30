@@ -3,7 +3,7 @@ import { sendEmail } from "./src/services/email.service.js";
 const testEmail = async () => {
   try {
     const result = await sendEmail({
-      to: "kthilini1999@gmail.com",
+      to: "thilini@ionesoftsolutions.com",
       subject: "Attendance System - Test Email",
       html: `
         <h2>Email Test Successful</h2>

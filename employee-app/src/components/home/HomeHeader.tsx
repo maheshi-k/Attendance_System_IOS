@@ -20,6 +20,17 @@ function HomeHeader({
   employeeRole,
   onLogout,
 }: HomeHeaderProps) {
+  const normalizedProfilePhoto =
+    typeof profilePhoto === "string" &&
+    profilePhoto.trim() !== "" &&
+    profilePhoto !== "null" &&
+    profilePhoto !== "undefined"
+      ? profilePhoto
+      : null;
+
+  const [profileImageSrc, setProfileImageSrc] = useState(
+    normalizedProfilePhoto ?? avatarAsset,
+  );
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isPasswordDrawerOpen, setIsPasswordDrawerOpen] = useState(false);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
@@ -50,6 +61,10 @@ function HomeHeader({
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, []);
+
+  useEffect(() => {
+    setProfileImageSrc(normalizedProfilePhoto ?? avatarAsset);
+  }, [normalizedProfilePhoto]);
 
   const handleUpdate = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -119,10 +134,11 @@ function HomeHeader({
             className="flex h-10 w-10 items-center justify-center rounded-full"
           >
             <img
-              src={profilePhoto || avatarAsset}
+              src={profileImageSrc}
               alt={
                 employeeName ? `${employeeName} profile` : "Employee profile"
               }
+              onError={() => setProfileImageSrc(avatarAsset)}
               className="h-10 w-10 rounded-full object-cover"
             />
           </button>

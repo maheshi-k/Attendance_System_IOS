@@ -16,6 +16,7 @@ import ForgotPasswordSuportPage from "./components/auth/ForgotPwSupport";
 import ResetPasswordPage from "./components/auth/ResetPasswordPage";
 import HomePage from "./components/home/HomePage";
 import AttendanceHistory from "./pages/AttendanceHistory";
+import LeavePage from "./pages/LeavePage";
 import ProfilePage from "./pages/ProfilePage";
 import NotFound from "./pages/NotFound";
 import EmployeeLayout from "./layouts/EmployeeLayout";
@@ -61,6 +62,7 @@ function App() {
           <Route element={<EmployeeLayout onLogout={handleLogout} />}>
             <Route path="/" element={<HomePage />} />
             <Route path="/attendance-history" element={<AttendanceHistory />} />
+            <Route path="/leave" element={<LeavePage />} />
             <Route path="/profile" element={<ProfilePage />} />
           </Route>
         )}

@@ -3,12 +3,20 @@ import sql from "mssql";
 
 import {
   calculateLeaveAllocation,
+  calculateEmploymentBasedLeaveAllocation,
   validateJoiningDate,
   validateAvailabilityYear,
   validateMedicalMaxDays,
+  validateProbationCasualMonthlyRate,
 } from "./leaveAllocation.service.js";
 
 const SUPPORTED_LEAVE_TYPES = ["ANNUAL", "CASUAL", "MEDICAL"];
+const SUPPORTED_EMPLOYMENT_TYPES = new Set(["Probation", "Permanent"]);
+
+const getProbationCasualMonthlyRate = () =>
+  validateProbationCasualMonthlyRate(
+    process.env.PROBATION_CASUAL_LEAVE_PER_MONTH
+  );
 
 // Start a real SQL Server transaction.
 const createSqlTransaction = async () => {
@@ -35,6 +43,29 @@ const getActiveEmployees = async (transaction, targetYear) => {
       WHERE is_active = 1
         AND joining_date IS NOT NULL
         AND joining_date < DATEFROMPARTS(@targetYear + 1, 1, 1);
+    `);
+
+  return result.recordset;
+};
+
+const getActiveEmployeeEmploymentHistories = async (
+  transaction,
+  targetYear
+) => {
+  const result = await new sql.Request(transaction)
+    .input("targetYear", sql.Int, targetYear)
+    .query(`
+      SELECT
+        h.emp_id,
+        h.employment_type,
+        CONVERT(VARCHAR(10), h.effective_from, 23) AS effective_from,
+        CONVERT(VARCHAR(10), h.effective_to, 23) AS effective_to
+      FROM EMP_DesignationHistory h
+      INNER JOIN EMP_Emp e
+        ON h.emp_id = e.emp_id
+      WHERE e.is_active = 1
+        AND e.joining_date IS NOT NULL
+        AND e.joining_date < DATEFROMPARTS(@targetYear + 1, 1, 1);
     `);
 
   return result.recordset;
@@ -127,6 +158,9 @@ export const generateAnnualLeaveBalances = async (
 
   const getEmployees =
     dependencies.getEmployees || getActiveEmployees;
+  const getEmploymentHistories =
+    dependencies.getEmploymentHistories ||
+    getActiveEmployeeEmploymentHistories;
 
   const getLeaveTypes =
     dependencies.getLeaveTypes || getActiveLeaveTypes;
@@ -160,6 +194,8 @@ export const generateAnnualLeaveBalances = async (
         return Number(joiningDate.slice(0, 4)) <= targetYear;
     },
     );
+    const employmentHistories =
+      await getEmploymentHistories(transaction, targetYear);
     const leaveTypes = await getLeaveTypes(transaction);
 
     if (!leaveTypes.length) {
@@ -185,12 +221,54 @@ export const generateAnnualLeaveBalances = async (
 
     validateMedicalMaxDays(medicalTypes[0].max_days);
 
+    const employmentHistoryByEmployee = new Map();
+    for (const history of employmentHistories) {
+      const employeeId = Number(history?.emp_id);
+      if (!Number.isInteger(employeeId) || employeeId <= 0) {
+        continue;
+      }
+
+      if (!employmentHistoryByEmployee.has(employeeId)) {
+        employmentHistoryByEmployee.set(employeeId, []);
+      }
+
+      employmentHistoryByEmployee.get(employeeId).push({
+        employment_type: history.employment_type,
+        effective_from: history.effective_from,
+        effective_to: history.effective_to ?? null,
+      });
+    }
+
+    const probationCasualMonthlyRate = getProbationCasualMonthlyRate();
+
     let insertedCount = 0;
     let existingCount = 0;
     let skippedCount = 0;
 
     for (const employee of employees) {
       const joiningDate = validateJoiningDate(employee.joining_date);
+      const employeeHistory =
+        employmentHistoryByEmployee.get(employee.emp_id) ?? [];
+      const hasResolvableEmploymentHistory =
+        employeeHistory.length > 0 &&
+        employeeHistory.every(
+          (history) =>
+            history &&
+            SUPPORTED_EMPLOYMENT_TYPES.has(
+              String(history.employment_type ?? "").trim()
+            )
+        );
+
+      const employmentBasedAllocationByType = hasResolvableEmploymentHistory
+        ? calculateEmploymentBasedLeaveAllocation({
+          joiningDate,
+          employmentHistory: employeeHistory,
+          targetYear,
+          leaveTypes: normalizedLeaveTypes,
+          evaluationDate: `${targetYear}-12-31`,
+          probationCasualMonthlyRate,
+        })
+        : null;
 
       for (const leaveType of normalizedLeaveTypes) {
         const leaveTypeCode = leaveType.leave_type_code;
@@ -199,12 +277,20 @@ export const generateAnnualLeaveBalances = async (
           continue;
         }
 
-        const allocatedDays = calculateLeaveAllocation(
-          joiningDate,
-          leaveTypeCode,
-          targetYear,
-          leaveType.max_days,
-        );
+        const allocatedDays =
+          employmentBasedAllocationByType == null
+            ? calculateLeaveAllocation(
+              joiningDate,
+              leaveTypeCode,
+              targetYear,
+              leaveType.max_days,
+            )
+            : Number(
+              employmentBasedAllocationByType.allocations.find(
+                (allocation) =>
+                  allocation.leave_type_code === leaveTypeCode
+              )?.allocated_days ?? 0
+            );
 
         // No zero-allocation Annual or Casual balance rows.
         // Medical balance rows are retained even when allocation is zero.

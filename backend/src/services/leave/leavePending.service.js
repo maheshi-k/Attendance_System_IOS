@@ -86,6 +86,7 @@ export const getPendingDaysForYear = async ({
     FROM LEAVE_Request
     WHERE emp_id = @emp_id
       AND leave_type_id = @leave_type_id
+      AND is_active = 1
       AND status = 'Pending'
       AND start_date < @year_end
       AND end_date >= @year_start

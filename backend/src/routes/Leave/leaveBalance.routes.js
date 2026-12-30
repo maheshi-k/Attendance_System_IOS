@@ -4,6 +4,7 @@ import {
   getAllEmployeesLeaveBalance,
   getEmployeeBalances,
   previewLeaveBalanceReconciliation,
+  runLeaveBalanceReconciliation,
   generateNextYearLeaveBalances,
 } from "../../controllers/leaveBalance.controller.js";
 
@@ -19,6 +20,7 @@ router.get("/preview", authenticateToken, requireAdminRole, getAllEmployeesLeave
 router.get("/", authenticateToken, requireAdminRole, getAllEmployeesLeaveBalance);
 router.post("/generate-next-year",authenticateToken, requireAdminRole, generateNextYearLeaveBalances);
 router.get("/reconciliation/preview-execution", authenticateToken, requireAdminRole, previewLeaveBalanceReconciliation);
+router.post("/reconciliation/execute", authenticateToken, requireAdminRole, runLeaveBalanceReconciliation);
 router.get("/:emp_id",authenticateToken,requirePermission("LEAVE_VIEW"),getEmployeeBalances);
 
 export default router;

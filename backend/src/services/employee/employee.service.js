@@ -1,8 +1,11 @@
 import sql from "mssql";
 import bcrypt from "bcryptjs";
-import { generateInitialLeaveBalances } from "./leaveAllocation.service.js";
-import { validateJoiningDate } from "./leaveAllocation.service.js";
-import { validateMedicalMaxDays } from "./leaveAllocation.service.js";
+import { generateInitialLeaveBalances } from "../leave/leaveAllocation.service.js";
+import { calculateEmploymentBasedLeaveAllocation } from "../leave/leaveAllocation.service.js";
+import { validateJoiningDate } from "../leave/leaveAllocation.service.js";
+import { validateMedicalMaxDays } from "../leave/leaveAllocation.service.js";
+import { validateProbationCasualMonthlyRate } from "../leave/leaveAllocation.service.js";
+import { validateEmploymentHistory } from "./employmentHistoryValidation.util.js";
 
 export const getSriLankaCalendarYear = (timestamp = new Date()) => {
   const date = timestamp instanceof Date ? timestamp : new Date(timestamp);
@@ -24,6 +27,29 @@ export const getSriLankaCalendarYear = (timestamp = new Date()) => {
 
   return year;
 };
+
+const getProbationCasualMonthlyRate = () =>
+  validateProbationCasualMonthlyRate(
+    process.env.PROBATION_CASUAL_LEAVE_PER_MONTH
+  );
+
+const resolveEffectiveTo = (history) => {
+  if (history.is_present) {
+    return null;
+  }
+  if (history.effective_to) {
+    return validateJoiningDate(String(history.effective_to));
+  }
+  return new Date().toISOString().slice(0, 10);
+};
+
+const normalizeHistoriesForPersistence = (histories) =>
+  histories.map((history) => ({
+    ...history,
+    employment_type: history.employment_type ?? null,
+    effective_from: validateJoiningDate(String(history.effective_from)),
+    effective_to: resolveEffectiveTo(history),
+  }));
 
 const profilePhotoDataUrl = (photo) => {
   if (!photo) {
@@ -65,12 +91,22 @@ export const getAllEmployees = async () => {
       e.gender,
       e.address,
       e.joining_date,
+      latest_employment.employment_type,
       e.is_active,
       e.created_at,
       e.updated_at
     FROM EMP_Emp e
     LEFT JOIN ROLE_Role r
       ON e.role_id = r.role_id
+    OUTER APPLY (
+      SELECT TOP 1 dh.employment_type
+      FROM EMP_DesignationHistory dh
+      WHERE dh.emp_id = e.emp_id
+      ORDER BY
+        CASE WHEN dh.effective_to IS NULL THEN 0 ELSE 1 END,
+        dh.effective_from DESC,
+        dh.designation_history_id DESC
+    ) latest_employment
     WHERE e.is_active = 1
     ORDER BY e.emp_id DESC;
   `);
@@ -226,8 +262,12 @@ export const createEmployee = async (employeeData) => {
           is_present,
           effective_to,
         }];
+    const normalizedHistories = normalizeHistoriesForPersistence(histories);
+    validateEmploymentHistory(normalizedHistories, {
+      allowNullEmploymentType: true,
+    });
 
-    for (const history of histories) {
+    for (const history of normalizedHistories) {
       const historyRequest = new sql.Request(transaction);
       historyRequest.input("emp_id", sql.Int, employee.emp_id);
       historyRequest.input("designation", sql.VarChar(100), history.designation);
@@ -240,7 +280,7 @@ export const createEmployee = async (employeeData) => {
       historyRequest.input(
         "effective_to",
         sql.Date,
-        history.is_present ? null : history.effective_to || new Date(),
+        history.effective_to,
       );
       await historyRequest.query(`
         INSERT INTO EMP_DesignationHistory (
@@ -318,11 +358,46 @@ export const createEmployee = async (employeeData) => {
 
     validateMedicalMaxDays(medicalLeaveTypes[0].max_days);
 
-    const balances = generateInitialLeaveBalances(
-      normalizedJoiningDate,
-      referenceYear,
-      supportedLeaveTypes
+    const hasResolvableEmploymentHistory = normalizedHistories.every(
+      (history) =>
+        history &&
+        (history.employment_type === "Probation" ||
+          history.employment_type === "Permanent")
     );
+    const probationCasualMonthlyRate = getProbationCasualMonthlyRate();
+
+    const balances = hasResolvableEmploymentHistory
+      ? [referenceYear, referenceYear + 1]
+        .flatMap((targetLeaveYear) =>
+          calculateEmploymentBasedLeaveAllocation({
+            joiningDate: normalizedJoiningDate,
+            employmentHistory: normalizedHistories,
+            targetYear: targetLeaveYear,
+            leaveTypes: supportedLeaveTypes,
+            evaluationDate: `${targetLeaveYear}-12-31`,
+            probationCasualMonthlyRate,
+          }).allocations
+            .filter((allocation) => {
+              if (allocation.leave_type_code === "NO_PAY") {
+                return false;
+              }
+              if (allocation.leave_type_code === "MEDICAL") {
+                return true;
+              }
+              return allocation.allocated_days > 0;
+            })
+            .map((allocation) => ({
+              leave_type_id: allocation.leave_type_id,
+              leave_type_code: allocation.leave_type_code,
+              leave_year: targetLeaveYear,
+              allocated_days: allocation.allocated_days,
+            }))
+        )
+      : generateInitialLeaveBalances(
+        normalizedJoiningDate,
+        referenceYear,
+        supportedLeaveTypes
+      );
 
     // 4. Insert only missing initial balances
     for (const balance of balances) {
@@ -523,6 +598,12 @@ export const UpdateEmployeeByID = async (emp_id, employeeData) => {
     `);
 
     if (designation_history?.length) {
+      const normalizedHistories =
+        normalizeHistoriesForPersistence(designation_history);
+      validateEmploymentHistory(normalizedHistories, {
+        allowNullEmploymentType: true,
+      });
+
       const deleteHistoryRequest = new sql.Request(transaction);
       deleteHistoryRequest.input("emp_id", sql.Int, emp_id);
       await deleteHistoryRequest.query(`
@@ -530,7 +611,7 @@ export const UpdateEmployeeByID = async (emp_id, employeeData) => {
         WHERE emp_id = @emp_id
       `);
 
-      for (const history of designation_history) {
+      for (const history of normalizedHistories) {
         const historyRequest = new sql.Request(transaction);
         historyRequest.input("emp_id", sql.Int, emp_id);
         historyRequest.input("designation", sql.VarChar(100), history.designation);
@@ -543,7 +624,7 @@ export const UpdateEmployeeByID = async (emp_id, employeeData) => {
         historyRequest.input(
           "effective_to",
           sql.Date,
-          history.is_present ? null : history.effective_to || new Date(),
+          history.effective_to,
         );
         await historyRequest.query(`
           INSERT INTO EMP_DesignationHistory (
@@ -681,11 +762,48 @@ export const getEmployeeByStatus = async (employment_status) => {
   const result = await request
     .input("employment_status", sql.VarChar(30), employment_status)
     .query(`
-    SELECT * FROM EMP_Emp
-    WHERE employment_status = @employment_status
-      AND is_active = 1
+    SELECT
+      e.emp_id,
+      e.emp_code,
+      e.first_name,
+      e.last_name,
+      e.email_1,
+      e.email_2,
+      e.role_id,
+      r.role_name,
+      e.supervisor_id,
+      e.profile_photo,
+      e.employment_status,
+      e.mobile_no_1,
+      e.mobile_no_2,
+      e.nic,
+      e.designation,
+      e.gender,
+      e.address,
+      e.joining_date,
+      latest_employment.employment_type,
+      e.is_active,
+      e.created_at,
+      e.updated_at
+    FROM EMP_Emp e
+    LEFT JOIN ROLE_Role r
+      ON e.role_id = r.role_id
+    OUTER APPLY (
+      SELECT TOP 1 dh.employment_type
+      FROM EMP_DesignationHistory dh
+      WHERE dh.emp_id = e.emp_id
+      ORDER BY
+        CASE WHEN dh.effective_to IS NULL THEN 0 ELSE 1 END,
+        dh.effective_from DESC,
+        dh.designation_history_id DESC
+    ) latest_employment
+    WHERE e.employment_status = @employment_status
+      AND e.is_active = 1
   `);
-  return result.recordset;
+  return result.recordset.map((employee) => ({
+    ...employee,
+    profile_photo: profilePhotoDataUrl(employee.profile_photo),
+  }));
 }
 
 export const getActiveEmployeeCount = async () => {

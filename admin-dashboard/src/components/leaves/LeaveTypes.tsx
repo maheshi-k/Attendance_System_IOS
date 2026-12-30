@@ -191,11 +191,6 @@ function LeaveTypes() {
     return matchesSearchTerm && matchesStatusFilter && matchesPaymentTypeFilter;
   });
 
-  const totalLeaveTypes = leaveTypes.length;
-  const paidLeaveTypes = leaveTypes.filter((leave) => leave.is_paid).length;
-  const unpaidLeaveTypes = leaveTypes.filter((leave) => !leave.is_paid).length;
-  const activeLeaveTypes = leaveTypes.filter((leave) => leave.is_active).length;
-
   const totalItems = filteredLeaveTypes.length;
   const totalPages = Math.ceil(totalItems / itemsPerPage);
 
@@ -210,41 +205,6 @@ function LeaveTypes() {
     }
   }, [currentPage, totalPages]);
 
-  const summaryCards = [
-    {
-      label: "Active Leave Types",
-      value: activeLeaveTypes.toString().padStart(2, "0"),
-      note: "Currently available",
-      tone: "bg-[#edf4ea]",
-      icon: "✓",
-      iconBg: "bg-[#dfeee0] text-[#3f7d3a]",
-    },
-    {
-      label: "Total Leave Types",
-      value: totalLeaveTypes.toString().padStart(2, "0"),
-      note: "Configured",
-      tone: "bg-[#f7f9f6]",
-      icon: "✓",
-      iconBg: "bg-[#edf4ea] text-[#6e9a56]",
-    },
-    {
-      label: "Paid Leave Types",
-      value: paidLeaveTypes.toString().padStart(2, "0"),
-      note: "Full salary",
-      tone: "bg-[#f7f9f6]",
-      icon: "◌",
-      iconBg: "bg-[#edf4ea] text-[#6e9a56]",
-    },
-    {
-      label: "Unpaid Leave Types",
-      value: unpaidLeaveTypes.toString().padStart(2, "0"),
-      note: "No salary",
-      tone: "bg-[#f7f9f6]",
-      icon: "◍",
-      iconBg: "bg-[#f9f0f0] text-[#b65d5d]",
-    },
-  ];
-
   return (
     <section className="flex min-h-full flex-col gap-6 overflow-y-auto bg-[#f6f7f4] p-8">
       <div className="flex items-center justify-between gap-4 bg-[#f5f7f4] p-3">
@@ -254,34 +214,6 @@ function LeaveTypes() {
           </h1>
         </div>
       </div>
-
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {summaryCards.map((card) => (
-          <div
-            key={card.label}
-            className={`rounded-[14px] border border-[#dfe7db] p-4 ${card.tone}`}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#5f6857]">
-                {card.label}
-              </span>
-              <span
-                className={`flex h-8 w-8 items-center justify-center rounded-full ${card.iconBg}`}
-              >
-                {card.icon}
-              </span>
-            </div>
-            <div className="mt-5 text-[28px] font-semibold tracking-[-0.06em] text-[#1f241f]">
-              {card.value}
-            </div>
-            <div className="mt-2 flex items-center gap-2 text-[12px] text-[#4d5f4b]">
-              <span className="inline-block h-2.5 w-2.5 rounded-full bg-[#73b569]" />
-              <span>{card.note}</span>
-            </div>
-          </div>
-        ))}
-      </div>
-
       <div className="rounded-[18px] border border-[#dfe7db] bg-[#f4f5f2] p-5 shadow-[0_0_0_1px_rgba(191,201,182,0.18)]">
         <div className="mb-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative w-full max-w-[420px]">

@@ -7,6 +7,8 @@ import {
   getCurrentMonthLeaveSummaryController,
   getEmployeesOnLeaveTodayController,
   addLeaveRequest,
+  editLeaveRequest,
+  removeLeaveRequest,
   approveLeave,
   rejectLeave,
   getSupervisedEmployeesController
@@ -27,6 +29,8 @@ router.get("/",authenticateToken,requirePermission("LEAVE_VIEW"),getLeaveRequest
 router.get("/employee/:employeeId",authenticateToken,requirePermission("LEAVE_VIEW"),getLeaveRequestsByEmployee);
 router.get("/:id",authenticateToken,requirePermission("LEAVE_VIEW"),getLeaveRequestById);
 router.post("/",authenticateToken,requirePermission("LEAVE_APPLY"),validate(createLeaveRequestSchema),addLeaveRequest);
+router.patch("/:id",authenticateToken,requirePermission("LEAVE_APPLY"),validate(createLeaveRequestSchema),editLeaveRequest);
+router.delete("/:id",authenticateToken,requirePermission("LEAVE_APPLY"),removeLeaveRequest);
 router.patch("/:id/approve",authenticateToken,requirePermission("LEAVE_APPROVE"),approveLeave);
 router.patch("/:id/reject",authenticateToken,requirePermission("LEAVE_REJECT"),rejectLeave);
 

@@ -4,7 +4,7 @@ import {
   createLeaveType,
   updateLeaveType,
   deleteLeaveType,
-} from "../services/leaveType.service.js";
+} from "../services/leave/leaveType.service.js";
 
 const isLeaveTypeCodeConflict = (error) =>
   error.code === "LEAVE_TYPE_CODE_CONFLICT" ||

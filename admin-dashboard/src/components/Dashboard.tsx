@@ -2,20 +2,29 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "react-toastify";
 import RecentAttendance from "./RecentAttendance";
 import StatCards from "./StatCards";
-import { getAttendance } from "../services/attendance.service";
-import { getAllEmployees } from "../services/employee.service";
+import { getAttendance, getActiveEmployeeCount } from "../services/attendance.service";
+import { getEmployeesOnLeaveToday } from "../services/leave.service";
 import type { AttendanceRecord } from "../types/attendance";
+import type { LeaveRequest } from "../types/leaves";
 
 function Dashboard() {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
+  const [employeesOnLeaveToday, setEmployeesOnLeaveToday] = useState<
+    LeaveRequest[]
+  >([]);
   const [totalEmployees, setTotalEmployees] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    Promise.all([getAttendance(), getAllEmployees()])
-      .then(([attendanceResponse, employeeResponse]) => {
+    Promise.all([
+      getAttendance(),
+      getActiveEmployeeCount(),
+      getEmployeesOnLeaveToday(),
+    ])
+      .then(([attendanceResponse, activeEmployeeCount, onLeaveEmployees]) => {
         setRecords(attendanceResponse.data);
-        setTotalEmployees(employeeResponse.data.length);
+        setTotalEmployees(activeEmployeeCount);
+        setEmployeesOnLeaveToday(onLeaveEmployees);
       })
       .catch((error) => {
         console.error("Failed to load dashboard data:", error);
@@ -38,9 +47,10 @@ function Dashboard() {
   const lateCount = todayRecords.filter(
     (record) => record.status === "Late",
   ).length;
-  const absentCount = todayRecords.filter(
-    (record) => record.status === "Absent",
-  ).length;
+  const approvedLeaveCount = new Set(
+    employeesOnLeaveToday.map((employee) => Number(employee.emp_id)),
+  ).size;
+  const absentCount = Math.max(totalEmployees - (presentCount + lateCount), 0);
   const attendanceRate = totalEmployees
     ? ((presentCount + lateCount) / totalEmployees) * 100
     : 0;
@@ -51,6 +61,7 @@ function Dashboard() {
         presentCount={presentCount}
         lateCount={lateCount}
         absentCount={absentCount}
+        approvedLeaveCount={approvedLeaveCount}
         attendanceRate={attendanceRate}
         loading={loading}
       />

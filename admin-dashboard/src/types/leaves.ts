@@ -8,6 +8,9 @@ export type LeaveRequest = {
   leave_type_name: string;
   start_date: string;
   end_date: string;
+  duration_mode?: "date_range" | "single_day" | null;
+  day_type?: "full_day" | "half_day" | null;
+  half_day_period?: "morning" | "afternoon" | null;
   total_days: number;
   reason?: string | null;
   status: string;
@@ -170,6 +173,7 @@ export type EmployeeLeaveBalances = {
   last_name: string;
   joining_date: string;
   employment_status: string;
+  employment_type: string | null;
   balances: EmployeeLeaveBalance[];
 };
 

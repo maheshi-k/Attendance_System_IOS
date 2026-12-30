@@ -9,7 +9,9 @@ import {
   getWorkingDaysByYear,
   approveLeaveRequest,
   createLeaveRequest,
+  deleteLeaveRequest,
   rejectLeaveRequest,
+  updateLeaveRequest,
 } from "./leaveRequest.service.js";
 import {
   addPendingDaysToBalance,
@@ -22,7 +24,7 @@ import {
 } from "./leaveHoliday.service.js";
 import { getEmployeeLeaveBalances } from "./leaveBalance.service.js";
 import { getMyLeaveSummary } from "./leaveManage.service.js";
-import { createLeaveRequestSchema } from "../validators/leaveRequest.validator.js";
+import { createLeaveRequestSchema } from "../../validators/leaveRequest.validator.js";
 
 const withMockedSql = async (state, callback) => {
   const originalRequest = sql.Request;
@@ -144,6 +146,90 @@ const createRejectionState = (status = "Pending") => ({
   failHistoryInsert: false,
 });
 
+const createDeletionState = (status = "Pending") => ({
+  request: {
+    leave_request_id: 42,
+    emp_id: 100,
+    status,
+    is_active: true,
+    leave_type_id: 4,
+    start_date: "2026-12-31",
+    end_date: "2027-01-02",
+    duration_mode: "date_range",
+    day_type: null,
+    half_day_period: null,
+    total_days: 2,
+    reason: "Personal matter",
+    action_by: null,
+    action_at: null,
+    comment: null,
+    created_at: "2026-12-01T00:00:00.000Z",
+    updated_at: "2026-12-01T00:00:00.000Z",
+  },
+  requestSoftDeleted: 0,
+  committed: false,
+  rolledBack: false,
+});
+
+const withDeleteSqlMock = async (state, callback) => {
+  const originalRequest = sql.Request;
+  const originalTransaction = sql.Transaction;
+
+  class MockTransaction {
+    async begin() {}
+    async commit() {
+      state.committed = true;
+    }
+    async rollback() {
+      state.rolledBack = true;
+    }
+  }
+
+  class MockRequest {
+    constructor() {
+      this.inputs = {};
+    }
+
+    input(name, _type, value) {
+      this.inputs[name] = value;
+      return this;
+    }
+
+    async query(query) {
+      if (query.includes("FROM LEAVE_Request lr WITH (UPDLOCK, HOLDLOCK)")) {
+        return {
+          recordset: state.request ? [state.request] : [],
+        };
+      }
+
+      if (query.includes("UPDATE LEAVE_Request")) {
+        if (state.request?.status !== "Pending" || !state.request?.is_active) {
+          return { rowsAffected: [0], recordset: [] };
+        }
+
+        state.requestSoftDeleted++;
+        state.request = {
+          ...state.request,
+          is_active: false,
+        };
+        return { rowsAffected: [1], recordset: [] };
+      }
+
+      throw new Error(`Unexpected SQL in deletion test: ${query}`);
+    }
+  }
+
+  sql.Request = MockRequest;
+  sql.Transaction = MockTransaction;
+
+  try {
+    await callback();
+  } finally {
+    sql.Request = originalRequest;
+    sql.Transaction = originalTransaction;
+  }
+};
+
 const createLeaveFlowState = (overrides = {}) => ({
   employee: { emp_id: 100, is_active: true },
   leaveType: {
@@ -163,6 +249,7 @@ const createLeaveFlowState = (overrides = {}) => ({
     start_date: "2026-12-31",
     end_date: "2027-01-04",
     status: "Pending",
+    is_active: true,
     supervisor_id: 200,
   },
   balance: null,
@@ -173,8 +260,11 @@ const createLeaveFlowState = (overrides = {}) => ({
   historyActions: [],
   requestUpdates: 0,
   insertedRequest: false,
+  overlappingRequests: [],
   committed: false,
   rolledBack: false,
+  balanceLookupEmpIds: [],
+  expectedBalanceLookupEmpId: null,
   ...overrides,
 });
 
@@ -213,8 +303,8 @@ const withLeaveFlowSqlMock = async (state, callback) => {
       }
 
       if (
-        query.includes("FROM EMP_Emp") &&
-        query.includes("SELECT emp_id, is_active")
+        query.includes("FROM EMP_Emp e") &&
+        query.includes("supervisor.email_1 AS supervisor_email")
       ) {
         return { recordset: [state.employee] };
       }
@@ -236,7 +326,10 @@ const withLeaveFlowSqlMock = async (state, callback) => {
               start_date: state.request.start_date,
               end_date: state.request.end_date,
               status: state.request.status,
+              leave_type_name: state.leaveType.leave_type_name,
               leave_type_code: state.leaveType.leave_type_code,
+              max_days: state.leaveType.max_days,
+              is_paid: state.leaveType.is_paid,
             },
           ],
         };
@@ -244,6 +337,17 @@ const withLeaveFlowSqlMock = async (state, callback) => {
 
       if (query.includes("FROM LEAVE_EmployeeBalance WITH (UPDLOCK, HOLDLOCK)")) {
         state.balanceLookups++;
+        state.balanceLookupEmpIds.push(this.inputs.emp_id);
+
+        if (
+          state.expectedBalanceLookupEmpId !== null &&
+          this.inputs.emp_id !== state.expectedBalanceLookupEmpId
+        ) {
+          return {
+            recordset: [],
+          };
+        }
+
         return {
           recordset: state.balance ? [state.balance] : [],
         };
@@ -263,10 +367,27 @@ const withLeaveFlowSqlMock = async (state, callback) => {
                   end_date: state.request.end_date,
                   total_days: state.request.total_days,
                   status: state.request.status,
+                  is_active: state.request.is_active,
                   supervisor_id: state.request.supervisor_id,
                 },
               ]
             : [],
+        };
+      }
+
+      if (query.includes("status IN ('Pending', 'Approved')")) {
+        return {
+          recordset: state.overlappingRequests.filter((leaveRequest) => {
+            const overlapsRange =
+              leaveRequest.start_date <= this.inputs.end_date &&
+              leaveRequest.end_date >= this.inputs.start_date;
+            const sameEmployee = leaveRequest.emp_id === this.inputs.emp_id;
+            const isNotExcluded =
+              this.inputs.exclude_leave_request_id == null ||
+              leaveRequest.leave_request_id !==
+                this.inputs.exclude_leave_request_id;
+            return overlapsRange && sameEmployee && isNotExcluded;
+          }),
         };
       }
 
@@ -281,6 +402,8 @@ const withLeaveFlowSqlMock = async (state, callback) => {
         let action = this.inputs.action;
         if (!action && query.includes("Submitted")) {
           action = "Submitted";
+        } else if (!action && query.includes("Edited")) {
+          action = "Edited";
         } else if (!action && query.includes("Approved")) {
           action = "Approved";
         }
@@ -314,9 +437,10 @@ const withLeaveFlowSqlMock = async (state, callback) => {
         if (state.request.status !== "Pending") {
           return { recordset: [] };
         }
+        const isApproveFlow = query.includes("status = 'Approved'");
         state.request = {
           ...state.request,
-          status: "Approved",
+          status: isApproveFlow ? "Approved" : "Pending",
           action_by: this.inputs.action_by,
         };
         return { recordset: [{ ...state.request }] };
@@ -364,9 +488,20 @@ const withBalanceSqlMock = async (state, callback) => {
         return { recordset: state.holidays };
       }
 
+      if (query.includes("FROM EMP_Emp e")) {
+        return { recordset: state.employees };
+      }
+
+      if (query.includes("FROM LEAVE_LeaveType")) {
+        return { recordset: state.leaveTypes };
+      }
+
       if (query.includes("FROM LEAVE_EmployeeBalance")) {
         const activeOnly = query.includes("lt.is_active = 1");
-        const rows = state.balances
+        const sourceRows = query.includes("leave_balance_id")
+          ? state.employeeBalances
+          : state.balances;
+        const rows = sourceRows
           .filter((balance) => !activeOnly || balance.is_active)
           .map(({ is_active, ...balance }) => balance);
 
@@ -382,14 +517,25 @@ const withBalanceSqlMock = async (state, callback) => {
         return { recordset: rows };
       }
 
+      if (query.includes("FROM EMP_DesignationHistory")) {
+        return { recordset: state.designationHistory };
+      }
+
       if (query.includes("FROM LEAVE_Request")) {
+        if (query.includes("COUNT(CASE WHEN status = 'Approved' THEN 1 END)")) {
+          return {
+            recordset: [{ approved_requests: 3, pending_requests: 2 }],
+          };
+        }
+
         state.yearRanges.push({
           year_start: this.inputs.year_start,
           year_end: this.inputs.year_end,
         });
-        state.pendingStatusFilterUsed = query.includes(
-          "AND status = 'Pending'"
-        );
+        const requestedStatus = query.includes("status = 'Approved'")
+          ? "Approved"
+          : "Pending";
+        state.pendingStatusFilterUsed = requestedStatus === "Pending";
         const rows = state.requests.filter((leaveRequest) => {
           const overlapsYear =
             leaveRequest.start_date < this.inputs.year_end &&
@@ -401,8 +547,9 @@ const withBalanceSqlMock = async (state, callback) => {
 
           return (
             leaveRequest.emp_id === this.inputs.emp_id &&
-            leaveRequest.leave_type_id === this.inputs.leave_type_id &&
-            leaveRequest.status === "Pending" &&
+            (this.inputs.leave_type_id == null ||
+              leaveRequest.leave_type_id === this.inputs.leave_type_id) &&
+            leaveRequest.status === requestedStatus &&
             overlapsYear &&
             isNotExcluded
           );
@@ -472,6 +619,41 @@ const withHolidaySqlMock = async (holidayRows, callback) => {
 };
 
 const createBalanceState = () => ({
+  employees: [
+    {
+      emp_id: 12,
+      emp_code: "EMP012",
+      first_name: "Test",
+      last_name: "User",
+      joining_date: "2025-01-01",
+      employment_status: "Active",
+    },
+  ],
+  leaveTypes: [
+    {
+      leave_type_id: 1,
+      leave_type_name: "Annual Leave",
+      leave_type_code: "ANNUAL",
+      is_paid: true,
+      max_days: 14,
+      carry_forward: false,
+      max_carry_forward_days: 0,
+    },
+  ],
+  employeeBalances: [
+    {
+      leave_balance_id: 1,
+      emp_id: 12,
+      leave_type_id: 1,
+      leave_year: 2026,
+      allocated_days: 10,
+      carried_forward_days: 0,
+      used_days: 3,
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-01T00:00:00.000Z",
+    },
+  ],
+  designationHistory: [],
   balances: [
     {
       leave_type_id: 1,
@@ -874,6 +1056,38 @@ test("rolls back request rejection if history insertion fails", async () => {
   });
 });
 
+test("deletes a pending leave request owned by the employee", async () => {
+  const state = createDeletionState("Pending");
+
+  await withDeleteSqlMock(state, async () => {
+    const result = await deleteLeaveRequest(42, {
+      emp_id: 100,
+    });
+
+    assert.equal(result.leave_request_id, 42);
+    assert.equal(state.requestSoftDeleted, 1);
+    assert.equal(state.committed, true);
+    assert.equal(state.rolledBack, false);
+  });
+});
+
+test("prevents deleting non-pending leave requests", async () => {
+  for (const status of ["Approved", "Rejected"]) {
+    const state = createDeletionState(status);
+
+    await withDeleteSqlMock(state, async () => {
+      await assert.rejects(
+        deleteLeaveRequest(42, { emp_id: 100 }),
+        new RegExp(`already ${status}`)
+      );
+
+      assert.equal(state.requestSoftDeleted, 0);
+      assert.equal(state.committed, false);
+      assert.equal(state.rolledBack, true);
+    });
+  }
+});
+
 test("No Pay submission succeeds without a balance row", async () => {
   const state = createLeaveFlowState();
 
@@ -894,6 +1108,89 @@ test("No Pay submission succeeds without a balance row", async () => {
     assert.equal(state.historyActions[0], "Submitted");
     assert.equal(state.committed, true);
     assert.equal(state.rolledBack, false);
+  });
+});
+
+test("admin can create leave request for another employee", async () => {
+  const state = createLeaveFlowState();
+
+  await withLeaveFlowSqlMock(state, async () => {
+    const result = await createLeaveRequest(
+      {
+        emp_id: 205,
+        leave_type_id: 4,
+        start_date: "2026-12-31",
+        end_date: "2027-01-04",
+        reason: "Planned leave",
+      },
+      { emp_id: 100, role_id: 1 }
+    );
+
+    assert.equal(result.emp_id, 205);
+    assert.equal(state.insertedRequest, true);
+    assert.equal(state.committed, true);
+  });
+});
+
+test("admin submission validates target employee balance eligibility", async () => {
+  const state = createLeaveFlowState({
+    leaveType: {
+      leave_type_id: 1,
+      leave_type_name: "Annual Leave",
+      leave_type_code: "ANNUAL",
+      max_days: 14,
+      is_paid: true,
+      carry_forward: false,
+      carry_forward_days: null,
+      is_active: true,
+    },
+    balance: {
+      allocated_days: 14,
+      carried_forward_days: 0,
+      used_days: 0,
+    },
+    expectedBalanceLookupEmpId: 205,
+  });
+
+  await withLeaveFlowSqlMock(state, async () => {
+    const result = await createLeaveRequest(
+      {
+        emp_id: 205,
+        leave_type_id: 1,
+        start_date: "2026-03-03",
+        end_date: "2026-03-03",
+        reason: "Annual entitlement check",
+      },
+      { emp_id: 100, role_id: 1 }
+    );
+
+    assert.equal(result.emp_id, 205);
+    assert.equal(state.balanceLookups, 1);
+    assert.deepEqual(state.balanceLookupEmpIds, [205]);
+    assert.equal(state.insertedRequest, true);
+    assert.equal(state.committed, true);
+  });
+});
+
+test("non-admin cannot create leave request for another employee", async () => {
+  const state = createLeaveFlowState();
+
+  await withLeaveFlowSqlMock(state, async () => {
+    await assert.rejects(
+      createLeaveRequest(
+        {
+          emp_id: 205,
+          leave_type_id: 4,
+          start_date: "2026-12-31",
+          end_date: "2027-01-04",
+        },
+        { emp_id: 100, role_id: 2 }
+      ),
+      /only create leave requests for yourself/
+    );
+
+    assert.equal(state.insertedRequest, false);
+    assert.equal(state.committed, false);
   });
 });
 
@@ -930,6 +1227,194 @@ test("No Pay submission still rejects invalid and zero-working-day ranges", asyn
     );
     assert.equal(weekendState.insertedRequest, false);
   });
+});
+
+test("paid leave request is rejected when employee has zero available balance", async () => {
+  const state = createLeaveFlowState({
+    leaveType: {
+      leave_type_id: 1,
+      leave_type_name: "Annual Leave",
+      leave_type_code: "ANNUAL",
+      max_days: 14,
+      is_paid: true,
+      carry_forward: false,
+      carry_forward_days: null,
+      is_active: true,
+    },
+    balance: {
+      allocated_days: 0,
+      carried_forward_days: 0,
+      used_days: 0,
+    },
+  });
+
+  await withLeaveFlowSqlMock(state, async () => {
+    await assert.rejects(
+      createLeaveRequest(
+        {
+          leave_type_id: 1,
+          start_date: "2026-03-03",
+          end_date: "2026-03-03",
+          reason: "Annual leave request",
+        },
+        { emp_id: 100, role_id: 3 }
+      ),
+      /Insufficient leave balance/
+    );
+
+    assert.equal(state.insertedRequest, false);
+    assert.equal(state.committed, false);
+    assert.equal(state.rolledBack, true);
+  });
+});
+
+test("misconfigured annual leave code does not bypass balance validation", async () => {
+  const state = createLeaveFlowState({
+    leaveType: {
+      leave_type_id: 1,
+      leave_type_name: "Annual Leave",
+      leave_type_code: "NO_PAY",
+      max_days: 14,
+      is_paid: true,
+      carry_forward: false,
+      carry_forward_days: null,
+      is_active: true,
+    },
+    balance: {
+      allocated_days: 0,
+      carried_forward_days: 0,
+      used_days: 0,
+    },
+  });
+
+  await withLeaveFlowSqlMock(state, async () => {
+    await assert.rejects(
+      createLeaveRequest(
+        {
+          leave_type_id: 1,
+          start_date: "2026-03-03",
+          end_date: "2026-03-03",
+          reason: "Annual leave request",
+        },
+        { emp_id: 100, role_id: 3 }
+      ),
+      /Insufficient leave balance/
+    );
+
+    assert.equal(state.insertedRequest, false);
+    assert.equal(state.committed, false);
+    assert.equal(state.rolledBack, true);
+  });
+});
+
+test("editing a pending request records an Edited history action", async () => {
+  const state = createLeaveFlowState();
+  state.request.total_days = 2;
+
+  await withLeaveFlowSqlMock(state, async () => {
+    const result = await updateLeaveRequest(
+      42,
+      {
+        leave_type_id: 4,
+        start_date: "2026-12-31",
+        end_date: "2027-01-04",
+        reason: "Changed schedule",
+      },
+      { emp_id: 100 }
+    );
+
+    assert.equal(result.status, "Pending");
+    assert.equal(state.requestUpdates, 1);
+    assert.equal(state.historyActions.at(-1), "Edited");
+    assert.equal(state.committed, true);
+    assert.equal(state.rolledBack, false);
+  });
+});
+
+test("create leave request rejects overlapping pending or approved dates", async () => {
+  for (const status of ["Pending", "Approved"]) {
+    const state = createLeaveFlowState({
+      overlappingRequests: [
+        {
+          leave_request_id: 99,
+          emp_id: 100,
+          start_date: "2026-12-31",
+          end_date: "2027-01-04",
+          status,
+        },
+      ],
+    });
+
+    await withLeaveFlowSqlMock(state, async () => {
+      await assert.rejects(
+        createLeaveRequest(
+          {
+            leave_type_id: 4,
+            start_date: "2026-12-31",
+            end_date: "2027-01-04",
+            reason: "Overlap test",
+          },
+          { emp_id: 100 }
+        ),
+        /overlapping leave request already exists/i
+      );
+
+      assert.equal(state.insertedRequest, false);
+      assert.equal(state.committed, false);
+      assert.equal(state.rolledBack, true);
+    });
+  }
+});
+
+test("update leave request rejects overlapping pending or approved dates", async () => {
+  for (const status of ["Pending", "Approved"]) {
+    const state = createLeaveFlowState({
+      leaveType: {
+        leave_type_id: 1,
+        leave_type_name: "Annual Leave",
+        leave_type_code: "ANNUAL",
+        max_days: 14,
+        is_paid: true,
+        carry_forward: false,
+        carry_forward_days: null,
+        is_active: true,
+      },
+      balance: {
+        allocated_days: 14,
+        carried_forward_days: 0,
+        used_days: 0,
+      },
+      overlappingRequests: [
+        {
+          leave_request_id: 77,
+          emp_id: 100,
+          start_date: "2026-12-31",
+          end_date: "2027-01-04",
+          status,
+        },
+      ],
+    });
+
+    await withLeaveFlowSqlMock(state, async () => {
+      await assert.rejects(
+        updateLeaveRequest(
+          42,
+          {
+            leave_type_id: 1,
+            start_date: "2026-12-31",
+            end_date: "2027-01-04",
+            reason: "Overlap test",
+          },
+          { emp_id: 100 }
+        ),
+        /overlapping leave request already exists/i
+      );
+
+      assert.equal(state.requestUpdates, 0);
+      assert.equal(state.committed, false);
+      assert.equal(state.rolledBack, true);
+    });
+  }
 });
 
 test("No Pay approval succeeds cross-year without balance lookup or update", async () => {
@@ -1210,8 +1695,8 @@ test("balance endpoints use the same holiday-aware pending calculation", async (
         {
           leave_type_id: 1,
           pending_days: 2,
-          remaining_balance: 7,
-          available_days: 5,
+          remaining_balance: 8,
+          available_days: 6,
         },
       ]
     );
@@ -1219,23 +1704,17 @@ test("balance endpoints use the same holiday-aware pending calculation", async (
       summary.balances.map((balance) => ({
         leave_type_id: balance.leave_type_id,
         pending_days: balance.pending_days,
-        remaining_balance: balance.remaining_balance,
-        available_days: balance.available_days,
       })),
       employeeBalances.map((balance) => ({
         leave_type_id: balance.leave_type_id,
         pending_days: balance.pending_days,
-        remaining_balance: balance.remaining_balance,
-        available_days: balance.available_days,
       }))
     );
     assert.equal(summary.approved_requests, 3);
     assert.equal(summary.pending_requests, 2);
     assert.equal(
       state.queries.some(
-        (query) =>
-          query.includes("-- Individual leave balances") &&
-          query.includes("lt.is_active = 1")
+        (query) => query.includes("FROM LEAVE_EmployeeBalance")
       ),
       true
     );

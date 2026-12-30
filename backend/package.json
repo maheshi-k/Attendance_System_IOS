@@ -8,10 +8,12 @@
     "migrate:password-reset": "node migrations/002_create_password_reset_tokens.js",
     "dev": "nodemon index.js",
     "start": "node index.js",
-    "test": "node --test src/services/leaveRequest.service.test.js src/services/leaveType.service.test.js src/services/leaveAllocation.service.test.js src/services/employee.service.test.js src/services/leaveReconciliation.service.test.js src/controllers/leaveBalance.controller.test.js",
+    "test": "node --test src/services/leave/leaveRequest.service.test.js src/services/leave/leaveType.service.test.js src/services/leave/leaveAllocation.service.test.js src/services/employee/employee.service.test.js src/services/leave/leaveReconciliation.service.test.js src/controllers/leaveBalance.controller.test.js",
     "migrate:leave-holidays": "node migrations/003_create_leave_holiday_calendar.js",
     "seed:leave-holidays": "node migrations/004_seed_leave_holiday_calendar.js",
-    "migrate:leave-type-codes": "node migrations/005_add_leave_type_code.js"
+    "migrate:leave-type-codes": "node migrations/005_add_leave_type_code.js",
+    "migrate:leave-history-action": "node migrations/008_allow_edited_leave_history_action.js",
+    "migrate:leave-request-duration": "node migrations/009_add_leave_request_duration_fields.js"
   },
   "keywords": [],
   "author": "",
@@ -29,7 +31,7 @@
     "multer": "^2.2.0",
     "mysql2": "^3.23.3",
     "node-cron": "^4.6.0",
-    "resend": "^6.28.1"
+    "nodemailer": "^11.4.1"
   },
   "devDependencies": {
     "@types/mssql": "^12.3.0",

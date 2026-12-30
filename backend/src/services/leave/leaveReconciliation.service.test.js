@@ -30,6 +30,7 @@ const buildPreview = (overrides = {}) =>
   buildLeaveBalancePreview({
     employees: overrides.employees ?? [employee()],
     leaveTypes: overrides.leaveTypes ?? supportedLeaveTypes(),
+    employmentHistories: overrides.employmentHistories ?? [],
     balances: overrides.balances ?? [],
     approvedRequests: overrides.approvedRequests ?? [],
     pendingRequests: overrides.pendingRequests ?? [],
@@ -267,6 +268,31 @@ test("future joining date is not eligible", () => {
   assert.ok(records2026.every(
     (record) => record.proposed_action === "NOT_ELIGIBLE"
   ));
+});
+
+test("existing employee preview uses employment history for expected allocation", () => {
+  const preview = buildPreview({
+    employees: [employee({ joining_date: "2025-01-15" })],
+    employmentHistories: [
+      {
+        emp_id: 100,
+        designation: "Developer",
+        employment_type: "Probation",
+        effective_from: "2025-01-15",
+        effective_to: null,
+      },
+    ],
+  });
+
+  const casual2026 = preview.employees[0].records.find(
+    (record) =>
+      record.leave_type_code === "CASUAL" &&
+      record.leave_year === 2026
+  );
+  const probationMonthlyRate = Number(
+    process.env.PROBATION_CASUAL_LEAVE_PER_MONTH ?? "0.5"
+  );
+  assert.equal(casual2026.expected_allocation, 12 * probationMonthlyRate);
 });
 
 test("existing balance with matching values is preserved", () => {
@@ -787,6 +813,9 @@ test("read-only retrieval uses only SELECT queries", async () => {
       if (query.includes("FROM LEAVE_HolidayCalendar")) {
         return { recordset: [] };
       }
+      if (query.includes("FROM EMP_DesignationHistory")) {
+        return { recordset: [] };
+      }
       throw new Error(`Unexpected preview SQL: ${query}`);
     }
   }
@@ -795,7 +824,7 @@ test("read-only retrieval uses only SELECT queries", async () => {
   try {
     const preview = await getLeaveBalancePreview([2026, 2027]);
     assert.equal(preview.reference_years[0], 2026);
-    assert.equal(queries.length, 6);
+    assert.equal(queries.length, 7);
     for (const query of queries) {
       assert.match(query, /^\s*SELECT/i);
       assert.doesNotMatch(query, /\b(INSERT|UPDATE|DELETE|MERGE|ALTER|DROP|CREATE)\b/i);

@@ -31,6 +31,7 @@ function EmployeeTable({
             <col className="w-[141px]" />
             <col className="w-[200px]" />
             <col className="w-[162px]" />
+            <col className="w-[140px]" />
             <col className="w-[164px]" />
           </colgroup>
 
@@ -41,6 +42,7 @@ function EmployeeTable({
               <th className="px-6 py-6">Designation</th>
               <th className="px-6 py-6">Contact</th>
               <th className="px-6 py-6">Status</th>
+              <th className="px-6 py-6">Employment Type</th>
               <th className="px-6 py-6 text-right">Actions</th>
             </tr>
           </thead>
@@ -49,7 +51,7 @@ function EmployeeTable({
             {loading ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="py-10 text-center text-sm text-[#625e58]"
                 >
                   Loading employees...
@@ -58,7 +60,7 @@ function EmployeeTable({
             ) : error ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="py-10 text-center text-base text-gray-500 italic"
                 >
                   {error}
@@ -67,7 +69,7 @@ function EmployeeTable({
             ) : employees.length === 0 ? (
               <tr>
                 <td
-                  colSpan={6}
+                  colSpan={7}
                   className="py-10 text-center text-sm text-[#625e58]"
                 >
                   No employees found
@@ -129,6 +131,11 @@ function EmployeeTable({
                   {/* Status */}
                   <td className="px-6">
                     <EmployeeStatusBadge status={employee.employment_status} />
+                  </td>
+
+                  {/* Employment Type */}
+                  <td className="px-6 text-sm text-[#191c1d]">
+                    {employee.employment_type || "-"}
                   </td>
 
                   {/* Actions */}

@@ -10,7 +10,7 @@ import {
   createAddLeaveTypeHandler,
   createUpdateLeaveTypeHandler,
   getLeaveTypeWriteErrorResponse,
-} from "../controllers/leaveType.controller.js";
+} from "../../controllers/leaveType.controller.js";
 import {
   mapKnownLeaveTypeCode,
   planKnownLeaveTypeCodeBackfill,
@@ -18,7 +18,7 @@ import {
 import {
   createLeaveTypeSchema,
   updateLeaveTypeSchema,
-} from "../validators/leaveType.validator.js";
+} from "../../validators/leaveType.validator.js";
 
 const withLeaveTypeSqlMock = async (state, callback) => {
   const originalRequest = sql.Request;
@@ -70,6 +70,7 @@ const withLeaveTypeSqlMock = async (state, callback) => {
           is_paid: this.inputs.is_paid,
           carry_forward: this.inputs.carry_forward,
           carry_forward_days: this.inputs.carry_forward_days,
+          is_active: this.inputs.is_active,
         };
         return { recordset: [state.inserted] };
       }
@@ -248,6 +249,39 @@ test("rejects invalid codes in create and update validation", () => {
 
   assert.ok(invalidCreate.error);
   assert.ok(invalidUpdate.error);
+});
+
+test("disallows carry forward in leave type validation", () => {
+  const invalidCreate = createLeaveTypeSchema.validate(
+    createLeaveTypeData({
+      carry_forward: true,
+      carry_forward_days: 2,
+    })
+  );
+  const invalidUpdate = updateLeaveTypeSchema.validate(
+    createLeaveTypeData({
+      carry_forward: true,
+      carry_forward_days: 2,
+    })
+  );
+
+  assert.ok(invalidCreate.error);
+  assert.ok(invalidUpdate.error);
+});
+
+test("create leave type respects explicit active status", async () => {
+  const state = {
+    existingCodes: [],
+    queries: [],
+  };
+
+  await withLeaveTypeSqlMock(state, async () => {
+    const created = await createLeaveType(
+      createLeaveTypeData({ is_active: false })
+    );
+
+    assert.equal(created.is_active, false);
+  });
 });
 
 test("editing a name without a code leaves the existing code unchanged", async () => {

@@ -1,5 +1,27 @@
-import { getAllEmployees, createEmployee, getEmployeeByID, UpdateEmployeeByID ,updateEmployeeStatus, getEmployeeByStatus, deleteEmployee, getActiveEmployeeCount , getMyProfile, updateMyProfile , getAllSupervisors, getEmployeesBySupervisorID} from "../services/employee.service.js";
+import { getAllEmployees, createEmployee, getEmployeeByID, UpdateEmployeeByID ,updateEmployeeStatus, getEmployeeByStatus, deleteEmployee, getActiveEmployeeCount , getMyProfile, updateMyProfile , getAllSupervisors, getEmployeesBySupervisorID} from "../services/employee/employee.service.js";
 import { employeeStatusSchema } from "../validators/employee.validator.js";
+
+const isEmploymentHistoryValidationError = (error) =>
+  error?.code === "EMPLOYMENT_HISTORY_OVERLAP" ||
+  String(error?.message ?? "").startsWith("Invalid employment history") ||
+  String(error?.message ?? "").startsWith("Invalid employment type at employment history") ||
+  String(error?.message ?? "").startsWith("Employment history effective_to precedes effective_from") ||
+  String(error?.message ?? "").startsWith("Employment history periods overlap");
+
+const sendEmployeeValidationError = (res, error, fallbackMessage) => {
+  if (isEmploymentHistoryValidationError(error)) {
+    return res.status(400).json({
+      success: false,
+      message: error.message,
+      code: error.code ?? "EMPLOYMENT_HISTORY_VALIDATION_FAILED",
+    });
+  }
+
+  return res.status(500).json({
+    success: false,
+    message: fallbackMessage,
+  });
+};
 
 export const getEmployee = async (req, res) => {
     try{
@@ -40,11 +62,11 @@ export const addEmployee = async (req, res) => {
     });
   } catch (error) {
     console.error("Error creating employee:", error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to Add a employee",
-    });
+    return sendEmployeeValidationError(
+      res,
+      error,
+      "Failed to Add a employee",
+    );
   }
 };
 
@@ -180,11 +202,11 @@ export const updateEmployee = async (req, res) => {
     });
   } catch (error) {
     console.error("Error updating employee:", error);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to update employee details",
-    });
+    return sendEmployeeValidationError(
+      res,
+      error,
+      "Failed to update employee details",
+    );
   }
 };
 

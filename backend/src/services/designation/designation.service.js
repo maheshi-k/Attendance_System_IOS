@@ -1,4 +1,12 @@
 import sql from "mssql";
+import { validateJoiningDate } from "../leave/leaveAllocation.service.js";
+import { validateEmploymentHistory } from "../employee/employmentHistoryValidation.util.js";
+
+const dayBefore = (dateString) => {
+  const date = new Date(`${dateString}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+};
 
 export const getDesignationHistory = async (emp_id) => {
   const result = await sql.query`
@@ -25,6 +33,7 @@ export const changeDesignation = async (
   employment_type,
   effective_from
 ) => {
+  const normalizedEffectiveFrom = validateJoiningDate(String(effective_from));
   const transaction = new sql.Transaction();
 
   try {
@@ -58,6 +67,41 @@ export const changeDesignation = async (
       `);
 
     const current = currentResult.recordset[0];
+    const existingHistoryResult = await transaction.request()
+      .input("emp_id", sql.Int, emp_id)
+      .query(`
+        SELECT
+          designation_history_id,
+          designation,
+          employment_type,
+          CONVERT(VARCHAR(10), effective_from, 23) AS effective_from,
+          CONVERT(VARCHAR(10), effective_to, 23) AS effective_to
+        FROM EMP_DesignationHistory
+        WHERE emp_id = @emp_id
+        ORDER BY effective_from, designation_history_id
+      `);
+
+    const candidateHistory = existingHistoryResult.recordset.map((history) => {
+      if (
+        current &&
+        history.designation_history_id === current.designation_history_id
+      ) {
+        return {
+          ...history,
+          effective_to: dayBefore(normalizedEffectiveFrom),
+        };
+      }
+      return history;
+    });
+
+    candidateHistory.push({
+      designation,
+      employment_type,
+      effective_from: normalizedEffectiveFrom,
+      effective_to: null,
+    });
+
+    validateEmploymentHistory(candidateHistory);
 
     // 3. Close current designation
     if (current) {
@@ -70,10 +114,7 @@ export const changeDesignation = async (
         .input(
           "effective_to",
           sql.Date,
-          new Date(
-            new Date(effective_from).getTime() -
-              24 * 60 * 60 * 1000
-          )
+          dayBefore(normalizedEffectiveFrom)
         )
         .query(`
           UPDATE EMP_DesignationHistory
@@ -89,7 +130,7 @@ export const changeDesignation = async (
       .input("emp_id", sql.Int, emp_id)
       .input("designation", sql.VarChar(100), designation)
       .input("employment_type", sql.VarChar(20), employment_type)
-      .input("effective_from", sql.Date, effective_from)
+      .input("effective_from", sql.Date, normalizedEffectiveFrom)
       .query(`
         INSERT INTO EMP_DesignationHistory (
           emp_id,

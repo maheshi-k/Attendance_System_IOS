@@ -6,7 +6,14 @@ import RecordsIcon from "../../assets/RecordIcon.svg";
 import LeaveIcon from "../../assets/LeaveIcon.svg";
 import ProfileIcon from "../../assets/ProfileIcon.svg";
 
-const items = [
+type NavigationItem = {
+  label: string;
+  icon: string;
+  path: string | null;
+  disabled?: boolean;
+};
+
+const items: NavigationItem[] = [
   {
     label: "Home",
     icon: homeIcon,
@@ -26,7 +33,6 @@ const items = [
     label: "Leave",
     icon: LeaveIcon,
     path: "/leave",
-    disabled: true,
   },
   {
     label: "Profile",

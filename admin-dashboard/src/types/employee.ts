@@ -28,6 +28,7 @@ export type EmployeeRecord = {
   joining_date: string;
 
   employment_status: EmployeeStatus;
+  employment_type: EmploymentType | null;
 
   is_active: boolean;
   created_at: string;

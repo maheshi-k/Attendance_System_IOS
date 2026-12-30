@@ -9,9 +9,14 @@ import type {
 } from "../types/leaves";
 
 export type CreateLeaveRequest = {
+  emp_id?: number;
   leave_type_id: number;
-  start_date: string;
-  end_date: string;
+  duration_mode?: "date_range" | "single_day";
+  start_date?: string;
+  end_date?: string;
+  date?: string;
+  day_type?: "full_day" | "half_day";
+  half_day_period?: "morning" | "afternoon";
   reason?: string;
 };
 
@@ -56,6 +61,41 @@ export const getAvailableLeaveTypes = async (): Promise<LeaveType[]> => {
 
 export const addLeaveRequest = async (leaveRequest: CreateLeaveRequest) => {
   const response = await api.post("/leaves/leave-requests", leaveRequest);
+
+  return response.data.data;
+};
+
+export const updateLeaveRequest = async (
+  leaveRequestId: number,
+  leaveRequest: CreateLeaveRequest,
+) => {
+  const response = await api.patch(
+    `/leaves/leave-requests/${leaveRequestId}`,
+    leaveRequest,
+  );
+
+  return response.data.data;
+};
+
+export const deleteLeaveRequest = async (leaveRequestId: number) => {
+  const response = await api.delete(`/leaves/leave-requests/${leaveRequestId}`);
+
+  return response.data.data;
+};
+
+export const approveLeaveRequest = async (leaveRequestId: number) => {
+  const response = await api.patch(`/leaves/leave-requests/${leaveRequestId}/approve`);
+
+  return response.data.data;
+};
+
+export const rejectLeaveRequest = async (
+  leaveRequestId: number,
+  comment: string,
+) => {
+  const response = await api.patch(`/leaves/leave-requests/${leaveRequestId}/reject`, {
+    comment,
+  });
 
   return response.data.data;
 };

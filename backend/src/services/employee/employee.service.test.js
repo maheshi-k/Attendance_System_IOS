@@ -11,7 +11,7 @@ import {
 import {
   createEmployeeSchema,
   updateEmployeeSchema,
-} from "../validators/employee.validator.js";
+} from "../../validators/employee.validator.js";
 
 const createEmployeeData = (overrides = {}) => ({
   emp_code: "EMP001",
@@ -619,6 +619,164 @@ test("correct Annual, Casual, and Medical allocations are generated", async () =
   });
 });
 
+test("employment-history based balances apply probation then permanent policy", async () => {
+  const state = createEmployeeState();
+  const referenceYear = getSriLankaCalendarYear();
+  const joiningDate = `${referenceYear}-01-15`;
+  const probationEndDate = `${referenceYear}-04-15`;
+
+  await withMockedEmployeeSql(state, async () => {
+    await createEmployee(
+      createEmployeeData({
+        joining_date: joiningDate,
+        designation_history: [
+          {
+            designation: "Developer",
+            employment_type: "Probation",
+            effective_from: joiningDate,
+            effective_to: probationEndDate,
+            is_present: false,
+          },
+          {
+            designation: "Developer",
+            employment_type: "Permanent",
+            effective_from: probationEndDate,
+            effective_to: null,
+            is_present: true,
+          },
+        ],
+      })
+    );
+
+    const annualRows = state.balanceInputs.filter(
+      (balance) => balance.leave_type_id === 1
+    );
+    const casualRows = state.balanceInputs.filter(
+      (balance) => balance.leave_type_id === 2
+    );
+    const medicalRows = state.balanceInputs.filter(
+      (balance) => balance.leave_type_id === 3
+    );
+
+    const configuredPermanentAnnualDays = Number(
+      process.env.PERMANENT_ANNUAL_LEAVE_DAYS ?? 14
+    );
+    const configuredPermanentCasualDays = Number(
+      process.env.PERMANENT_CASUAL_LEAVE_DAYS ?? 7
+    );
+    const configuredPermanentMedicalDays = Number(
+      process.env.PERMANENT_MEDICAL_LEAVE_DAYS ?? 7
+    );
+    const expectedCurrentYearAnnual = Math.round(
+      ((configuredPermanentAnnualDays * 10) / 14) * 100
+    ) / 100;
+    const expectedCurrentYearProratedCasual = Math.round(
+      ((configuredPermanentCasualDays / 12) * 8) * 100
+    ) / 100;
+    const expectedCurrentYearProratedMedical = Math.round(
+      ((configuredPermanentMedicalDays / 12) * 8) * 100
+    ) / 100;
+
+    assert.deepEqual(
+      annualRows.map((row) => [row.leave_year, Number(row.allocated_days)]),
+      [
+        [referenceYear, expectedCurrentYearAnnual],
+        [referenceYear + 1, configuredPermanentAnnualDays],
+      ]
+    );
+    assert.deepEqual(
+      casualRows.map((row) => [row.leave_year, Number(row.allocated_days)]),
+      [
+        [referenceYear, expectedCurrentYearProratedCasual],
+        [referenceYear + 1, configuredPermanentCasualDays],
+      ]
+    );
+    assert.deepEqual(
+      medicalRows.map((row) => [row.leave_year, Number(row.allocated_days)]),
+      [
+        [referenceYear, expectedCurrentYearProratedMedical],
+        [referenceYear + 1, configuredPermanentMedicalDays],
+      ]
+    );
+  });
+});
+
+test("probation monthly rate can be configured to one day", async () => {
+  const state = createEmployeeState();
+  const previousRate = process.env.PROBATION_CASUAL_LEAVE_PER_MONTH;
+  const referenceYear = getSriLankaCalendarYear();
+  const joiningDate = `${referenceYear}-01-15`;
+
+  process.env.PROBATION_CASUAL_LEAVE_PER_MONTH = "1";
+  try {
+    await withMockedEmployeeSql(state, async () => {
+      await createEmployee(
+        createEmployeeData({
+          joining_date: joiningDate,
+          designation_history: [
+            {
+              designation: "Developer",
+              employment_type: "Probation",
+              effective_from: joiningDate,
+              effective_to: null,
+              is_present: true,
+            },
+          ],
+        })
+      );
+
+      const currentYearCasual = state.balanceInputs.find(
+        (balance) =>
+          balance.leave_type_id === 2 &&
+          balance.leave_year === referenceYear
+      );
+      assert.equal(Number(currentYearCasual.allocated_days), 11);
+    });
+  } finally {
+    if (previousRate === undefined) {
+      delete process.env.PROBATION_CASUAL_LEAVE_PER_MONTH;
+    } else {
+      process.env.PROBATION_CASUAL_LEAVE_PER_MONTH = previousRate;
+    }
+  }
+});
+
+test("invalid probation monthly rate configuration rolls back employee creation", async () => {
+  const state = createEmployeeState();
+  const previousRate = process.env.PROBATION_CASUAL_LEAVE_PER_MONTH;
+  process.env.PROBATION_CASUAL_LEAVE_PER_MONTH = "0.75";
+
+  try {
+    await withMockedEmployeeSql(state, async () => {
+      await assert.rejects(
+        createEmployee(
+          createEmployeeData({
+            designation_history: [
+              {
+                designation: "Developer",
+                employment_type: "Probation",
+                effective_from: "2026-08-15",
+                effective_to: null,
+                is_present: true,
+              },
+            ],
+          })
+        ),
+        (error) => error.code === "INVALID_PROBATION_CASUAL_MONTHLY_RATE"
+      );
+
+      assert.equal(state.committed, false);
+      assert.equal(state.rolledBack, true);
+    });
+  } finally {
+    if (previousRate === undefined) {
+      delete process.env.PROBATION_CASUAL_LEAVE_PER_MONTH;
+    } else {
+      process.env.PROBATION_CASUAL_LEAVE_PER_MONTH = previousRate;
+    }
+  }
+});
+
 test("unsupported custom and NULL codes do not receive allocations", async () => {
   const state = createEmployeeState({
     leaveTypes: [
@@ -749,6 +907,40 @@ test("designation-history insertion failure rolls back", async () => {
 
     assert.equal(state.rolledBack, true);
     assert.equal(state.committed, false);
+  });
+});
+
+test("overlapping designation history is rejected and rolled back", async () => {
+  const state = createEmployeeState();
+
+  await withMockedEmployeeSql(state, async () => {
+    await assert.rejects(
+      createEmployee(
+        createEmployeeData({
+          designation_history: [
+            {
+              designation: "Developer",
+              employment_type: "Probation",
+              effective_from: "2026-08-15",
+              effective_to: "2026-09-30",
+              is_present: false,
+            },
+            {
+              designation: "Developer",
+              employment_type: "Permanent",
+              effective_from: "2026-09-01",
+              effective_to: null,
+              is_present: true,
+            },
+          ],
+        })
+      ),
+      (error) => error.code === "EMPLOYMENT_HISTORY_OVERLAP"
+    );
+
+    assert.equal(state.committed, false);
+    assert.equal(state.rolledBack, true);
+    assert.equal(state.historyInputs.length, 0);
   });
 });
 

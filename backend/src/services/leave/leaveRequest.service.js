@@ -8,6 +8,7 @@ import {
   calculatePendingWorkingDaysForYear,
   getPendingDaysForYear,
 } from "./leavePending.service.js";
+import { sendLeaveRequestNotificationEmail } from "../email.service.js";
 
 export {
   calculatePendingWorkingDaysForYear,
@@ -81,6 +82,119 @@ export const calculateApprovalWorkingDays = (
   return { totalDays, yearlyDays };
 };
 
+const resolveLeaveDateSelection = (leaveData) => {
+  const durationMode = leaveData.duration_mode === "single_day"
+    ? "single_day"
+    : "date_range";
+
+  if (durationMode === "single_day") {
+    const selectedDate = leaveData.date ?? leaveData.start_date;
+
+    if (!selectedDate) {
+      throw new Error("Date is required for single-day leave requests");
+    }
+
+    const dayType = leaveData.day_type === "half_day"
+      ? "half_day"
+      : "full_day";
+    const halfDayPeriod = leaveData.half_day_period ?? null;
+
+    if (
+      dayType === "half_day" &&
+      !["morning", "afternoon"].includes(String(halfDayPeriod))
+    ) {
+      throw new Error(
+        "Half-day period must be selected as morning or afternoon"
+      );
+    }
+
+    const normalizedDate = normalizeDate(selectedDate);
+
+    return {
+      durationMode,
+      dayType,
+      halfDayPeriod,
+      normalizedStartDate: normalizedDate,
+      normalizedEndDate: normalizedDate,
+    };
+  }
+
+  return {
+    durationMode,
+    dayType: null,
+    halfDayPeriod: null,
+    normalizedStartDate: normalizeDate(leaveData.start_date),
+    normalizedEndDate: normalizeDate(leaveData.end_date),
+  };
+};
+
+const calculateRequestedDaysBreakdown = ({
+  normalizedStartDate,
+  normalizedEndDate,
+  durationMode,
+  dayType,
+  holidayDates,
+}) => {
+  if (durationMode === "single_day" && dayType === "half_day") {
+    const workingDays = calculateWorkingDays(
+      normalizedStartDate,
+      normalizedEndDate,
+      holidayDates
+    );
+
+    if (workingDays === 0) {
+      throw new Error("The selected date range contains no working days");
+    }
+
+    return {
+      totalDays: 0.5,
+      yearlyDays: [
+        {
+          leave_year: Number(normalizedStartDate.slice(0, 4)),
+          total_days: 0.5,
+        },
+      ],
+    };
+  }
+
+  const totalDays = calculateWorkingDays(
+    normalizedStartDate,
+    normalizedEndDate,
+    holidayDates
+  );
+
+  if (totalDays === 0) {
+    throw new Error("The selected date range contains no working days");
+  }
+
+  return {
+    totalDays,
+    yearlyDays: getWorkingDaysByYear(
+      normalizedStartDate,
+      normalizedEndDate,
+      holidayDates
+    ),
+  };
+};
+
+const isNoPayLeaveType = (leaveType) => {
+  const leaveTypeCode = String(leaveType.leave_type_code ?? "")
+    .trim()
+    .toUpperCase();
+  const leaveTypeName = String(leaveType.leave_type_name ?? "")
+    .trim()
+    .toUpperCase();
+  const isPaid = leaveType.is_paid === true || leaveType.is_paid === 1;
+  const maxDays = Number(leaveType.max_days ?? 0);
+
+  return (
+    leaveTypeCode === "NO_PAY" &&
+    leaveTypeName.includes("NO PAY") &&
+    !isPaid &&
+    maxDays === 0
+  );
+};
+
 // Lock and retrieve the employee's balance for a specific year.
 const getLockedLeaveBalance = async (
   transaction,
@@ -114,6 +228,42 @@ const getLockedLeaveBalance = async (
   return result.recordset[0];
 };
 
+const assertNoOverlappingLeaveRequest = async ({
+  transaction,
+  emp_id,
+  start_date,
+  end_date,
+  exclude_leave_request_id = null,
+}) => {
+  const request = new sql.Request(transaction);
+
+  request.input("emp_id", sql.Int, emp_id);
+  request.input("start_date", sql.Date, start_date);
+  request.input("end_date", sql.Date, end_date);
+  request.input("exclude_leave_request_id", sql.Int, exclude_leave_request_id);
+
+  const result = await request.query(`
+    SELECT TOP (1)
+      leave_request_id
+    FROM LEAVE_Request WITH (UPDLOCK, HOLDLOCK)
+    WHERE emp_id = @emp_id
+      AND is_active = 1
+      AND status IN ('Pending', 'Approved')
+      AND (
+        @exclude_leave_request_id IS NULL
+        OR leave_request_id <> @exclude_leave_request_id
+      )
+      AND start_date <= @end_date
+      AND end_date >= @start_date
+  `);
+
+  if (result.recordset.length > 0) {
+    throw new Error(
+      "An overlapping leave request already exists for the selected date range."
+    );
+  }
+};
+
 export const getAllLeaveRequests = async (user) => {
   const request = new sql.Request();
 
@@ -133,6 +283,9 @@ export const getAllLeaveRequests = async (user) => {
 
       lr.start_date,
       lr.end_date,
+      lr.duration_mode,
+      lr.day_type,
+      lr.half_day_period,
       lr.total_days,
       lr.reason,
       lr.status,
@@ -158,6 +311,8 @@ export const getAllLeaveRequests = async (user) => {
       ON lr.action_by = approver.emp_id
 
     WHERE
+      lr.is_active = 1
+      AND
       (
         @role_id = 1
         OR
@@ -195,6 +350,9 @@ export const getLeaveRequestByID = async (leave_request_id, user) => {
 
       lr.start_date,
       lr.end_date,
+      lr.duration_mode,
+      lr.day_type,
+      lr.half_day_period,
       lr.total_days,
       lr.reason,
       lr.status,
@@ -222,6 +380,7 @@ export const getLeaveRequestByID = async (leave_request_id, user) => {
 
     WHERE
       lr.leave_request_id = @leave_request_id
+      AND lr.is_active = 1
       AND
       (
         @role_id = 1
@@ -258,6 +417,9 @@ export const getLeaveRequestsByEmployeeID = async (emp_id, user) => {
 
       lr.start_date,
       lr.end_date,
+      lr.duration_mode,
+      lr.day_type,
+      lr.half_day_period,
       lr.total_days,
       lr.reason,
       lr.status,
@@ -284,6 +446,7 @@ export const getLeaveRequestsByEmployeeID = async (emp_id, user) => {
 
     WHERE
       lr.emp_id = @target_emp_id
+      AND lr.is_active = 1
       AND
       (
         @role_id = 1
@@ -321,6 +484,8 @@ export const getCurrentMonthLeaveSummary = async (user, employeeId = null) => {
       ON lr.emp_id = e.emp_id
 
     WHERE
+      lr.is_active = 1
+      AND
       (
         @role_id = 1
         OR
@@ -375,6 +540,7 @@ export const getEmployeesOnLeaveToday = async (user, employeeId = null) => {
 
     WHERE
       LOWER(lr.status) = 'approved'
+      AND lr.is_active = 1
       AND CAST(lr.start_date AS DATE) <= CAST(GETDATE() AS DATE)
       AND CAST(lr.end_date AS DATE) >= CAST(GETDATE() AS DATE)
       AND (@target_emp_id IS NULL OR lr.emp_id = @target_emp_id)
@@ -397,25 +563,47 @@ export const getEmployeesOnLeaveToday = async (user, employeeId = null) => {
 
 export const createLeaveRequest = async (leaveData, user) => {
   const {
+    emp_id,
     leave_type_id,
-    start_date,
-    end_date,
     reason,
   } = leaveData;
 
-  const emp_id = Number(user.emp_id);
+  const loggedInEmpId = Number(user.emp_id);
+  const requestedEmpId =
+    emp_id === undefined || emp_id === null ? null : Number(emp_id);
   const leaveTypeId = Number(leave_type_id);
 
-  if (!Number.isInteger(emp_id) || emp_id <= 0) {
+  if (!Number.isInteger(loggedInEmpId) || loggedInEmpId <= 0) {
     throw new Error("Invalid logged-in employee");
+  }
+
+  let targetEmpId = loggedInEmpId;
+
+  if (requestedEmpId !== null) {
+    if (!Number.isInteger(requestedEmpId) || requestedEmpId <= 0) {
+      throw new Error("Invalid employee");
+    }
+
+    if (Number(user.role_id) !== 1 && requestedEmpId !== loggedInEmpId) {
+      throw new Error("You can only create leave requests for yourself");
+    }
+
+    targetEmpId = requestedEmpId;
   }
 
   if (!Number.isInteger(leaveTypeId) || leaveTypeId <= 0) {
     throw new Error("Invalid leave type");
   }
 
-  const normalizedStartDate = normalizeDate(start_date);
-  const normalizedEndDate = normalizeDate(end_date);
+  const dateSelection = resolveLeaveDateSelection(leaveData);
+  const normalizedStartDate = dateSelection.normalizedStartDate;
+  const normalizedEndDate = dateSelection.normalizedEndDate;
+  const durationMode = dateSelection.durationMode;
+  const dayType = dateSelection.dayType;
+  const halfDayPeriod =
+    dateSelection.dayType === "half_day"
+      ? dateSelection.halfDayPeriod
+      : null;
 
   const transaction = new sql.Transaction();
   let transactionStarted = false;
@@ -432,31 +620,33 @@ export const createLeaveRequest = async (leaveData, user) => {
       transaction
     );
 
-    const totalDays = calculateWorkingDays(
+    const { totalDays, yearlyDays } = calculateRequestedDaysBreakdown({
       normalizedStartDate,
       normalizedEndDate,
+      durationMode: dateSelection.durationMode,
+      dayType: dateSelection.dayType,
       holidayDates
-    );
-
-    if (totalDays === 0) {
-      throw new Error("The selected date range contains no working days");
-    }
-
-    const yearlyDays = getWorkingDaysByYear(
-      normalizedStartDate,
-      normalizedEndDate,
-      holidayDates
-    );
+    });
 
     // Verify employee exists and is active.
     const employeeRequest = new sql.Request(transaction);
 
-    employeeRequest.input("emp_id", sql.Int, emp_id);
+    employeeRequest.input("emp_id", sql.Int, targetEmpId);
 
     const employeeResult = await employeeRequest.query(`
-      SELECT emp_id, is_active
-      FROM EMP_Emp
-      WHERE emp_id = @emp_id
+      SELECT
+        e.emp_id,
+        e.is_active,
+        e.first_name,
+        e.last_name,
+        e.supervisor_id,
+        supervisor.first_name AS supervisor_first_name,
+        supervisor.last_name AS supervisor_last_name,
+        supervisor.email_1 AS supervisor_email
+      FROM EMP_Emp e
+      LEFT JOIN EMP_Emp supervisor
+        ON e.supervisor_id = supervisor.emp_id
+      WHERE e.emp_id = @emp_id
     `);
 
     if (employeeResult.recordset.length === 0) {
@@ -496,16 +686,19 @@ export const createLeaveRequest = async (leaveData, user) => {
       throw new Error("Leave type is inactive");
     }
 
-    const leaveTypeCode = String(leaveType.leave_type_code ?? "")
-      .trim()
-      .toUpperCase();
+    await assertNoOverlappingLeaveRequest({
+      transaction,
+      emp_id: targetEmpId,
+      start_date: normalizedStartDate,
+      end_date: normalizedEndDate,
+    });
 
-    if (leaveTypeCode !== "NO_PAY") {
+    if (!isNoPayLeaveType(leaveType)) {
       // Validate balance separately for every calendar year.
       for (const item of yearlyDays) {
         const balance = await getLockedLeaveBalance(
           transaction,
-          emp_id,
+          targetEmpId,
           leaveTypeId,
           item.leave_year
         );
@@ -513,7 +706,7 @@ export const createLeaveRequest = async (leaveData, user) => {
         const pendingDays = await getPendingDaysForYear(
           {
             executor: transaction,
-            emp_id,
+            emp_id: targetEmpId,
             leave_type_id: leaveTypeId,
             leave_year: item.leave_year,
             holidayDates,
@@ -539,10 +732,13 @@ export const createLeaveRequest = async (leaveData, user) => {
     // Insert leave request.
     const insertRequest = new sql.Request(transaction);
 
-    insertRequest.input("emp_id", sql.Int, emp_id);
+    insertRequest.input("emp_id", sql.Int, targetEmpId);
     insertRequest.input("leave_type_id", sql.Int, leaveTypeId);
     insertRequest.input("start_date", sql.Date, normalizedStartDate);
     insertRequest.input("end_date", sql.Date, normalizedEndDate);
+    insertRequest.input("duration_mode", sql.VarChar(20), durationMode);
+    insertRequest.input("day_type", sql.VarChar(20), dayType);
+    insertRequest.input("half_day_period", sql.VarChar(20), halfDayPeriod);
     insertRequest.input("total_days", sql.Decimal(5, 2), totalDays);
     insertRequest.input("reason", sql.VarChar(500), reason || null);
 
@@ -552,6 +748,9 @@ export const createLeaveRequest = async (leaveData, user) => {
         leave_type_id,
         start_date,
         end_date,
+        duration_mode,
+        day_type,
+        half_day_period,
         total_days,
         reason
       )
@@ -561,6 +760,9 @@ export const createLeaveRequest = async (leaveData, user) => {
         INSERTED.leave_type_id,
         INSERTED.start_date,
         INSERTED.end_date,
+        INSERTED.duration_mode,
+        INSERTED.day_type,
+        INSERTED.half_day_period,
         INSERTED.total_days,
         INSERTED.reason,
         INSERTED.status,
@@ -574,6 +776,9 @@ export const createLeaveRequest = async (leaveData, user) => {
         @leave_type_id,
         @start_date,
         @end_date,
+        @duration_mode,
+        @day_type,
+        @half_day_period,
         @total_days,
         @reason
       )
@@ -590,7 +795,7 @@ export const createLeaveRequest = async (leaveData, user) => {
       leaveRequest.leave_request_id
     );
 
-    historyRequest.input("action_by", sql.Int, emp_id);
+    historyRequest.input("action_by", sql.Int, loggedInEmpId);
 
     historyRequest.input(
       "comments",
@@ -615,6 +820,54 @@ export const createLeaveRequest = async (leaveData, user) => {
 
     await transaction.commit();
 
+    const employee = employeeResult.recordset[0];
+    const supervisorEmail = String(employee.supervisor_email ?? "").trim();
+
+    if (supervisorEmail) {
+      const employeeName = [employee.first_name, employee.last_name]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+      const supervisorName = [
+        employee.supervisor_first_name,
+        employee.supervisor_last_name,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .trim();
+
+      try {
+        await sendLeaveRequestNotificationEmail({
+          to: supervisorEmail,
+          supervisorName,
+          employeeName,
+          leaveTypeName: leaveType.leave_type_name,
+          startDate: normalizedStartDate,
+          endDate: normalizedEndDate,
+          totalDays,
+          reason: reason || "",
+          leaveRequestId: leaveRequest.leave_request_id,
+        });
+      } catch (notificationError) {
+        console.error(
+          "Leave request created but supervisor notification failed:",
+          {
+            leave_request_id: leaveRequest.leave_request_id,
+            emp_id: loggedInEmpId,
+            requested_for_emp_id: targetEmpId,
+            supervisor_email: supervisorEmail,
+            error: notificationError,
+          }
+        );
+      }
+    } else {
+      console.warn("Leave request created without supervisor notification email", {
+        leave_request_id: leaveRequest.leave_request_id,
+        emp_id: loggedInEmpId,
+        requested_for_emp_id: targetEmpId,
+      });
+    }
+
     return leaveRequest;
 
   } catch (error) {
@@ -623,6 +876,334 @@ export const createLeaveRequest = async (leaveData, user) => {
         await transaction.rollback();
       } catch (rollbackError) {
         console.error("Leave creation rollback failed:", rollbackError);
+      }
+    }
+
+    throw error;
+  }
+};
+
+export const deleteLeaveRequest = async (leave_request_id, user) => {
+  const emp_id = Number(user.emp_id);
+
+  if (!Number.isInteger(emp_id) || emp_id <= 0) {
+    throw new Error("Invalid logged-in employee");
+  }
+
+  const transaction = new sql.Transaction();
+  let transactionStarted = false;
+
+  try {
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    transactionStarted = true;
+
+    const lockRequest = new sql.Request(transaction);
+    lockRequest.input("leave_request_id", sql.Int, leave_request_id);
+
+    const existingResult = await lockRequest.query(`
+      SELECT
+        lr.leave_request_id,
+        lr.emp_id,
+        lr.status,
+        lr.is_active,
+        lr.leave_type_id,
+        lr.start_date,
+        lr.end_date,
+        lr.duration_mode,
+        lr.day_type,
+        lr.half_day_period,
+        lr.total_days,
+        lr.reason,
+        lr.action_by,
+        lr.action_at,
+        lr.comment,
+        lr.created_at,
+        lr.updated_at
+      FROM LEAVE_Request lr WITH (UPDLOCK, HOLDLOCK)
+      WHERE lr.leave_request_id = @leave_request_id
+    `);
+
+    if (existingResult.recordset.length === 0) {
+      throw new Error("Leave request not found");
+    }
+
+    const existingRequest = existingResult.recordset[0];
+
+    if (Number(existingRequest.emp_id) !== emp_id) {
+      throw new Error("You can only delete your own leave requests");
+    }
+
+    if (!existingRequest.is_active) {
+      throw new Error("Leave request has already been deleted");
+    }
+
+    if (existingRequest.status !== "Pending") {
+      throw new Error(
+        `Leave request cannot be deleted because it is already ${existingRequest.status}`
+      );
+    }
+
+    const updateRequest = new sql.Request(transaction);
+
+    updateRequest.input("leave_request_id", sql.Int, leave_request_id);
+
+    const updateResult = await updateRequest.query(`
+      UPDATE LEAVE_Request
+      SET is_active = 0
+      WHERE leave_request_id = @leave_request_id
+        AND status = 'Pending'
+        AND is_active = 1
+    `);
+
+    if (updateResult.rowsAffected[0] !== 1) {
+      throw new Error("Leave request has already been processed");
+    }
+
+    await transaction.commit();
+
+    return existingRequest;
+  } catch (error) {
+    if (transactionStarted) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error("Leave deletion rollback failed:", rollbackError);
+      }
+    }
+
+    throw error;
+  }
+};
+
+export const updateLeaveRequest = async (
+  leave_request_id,
+  leaveData,
+  user
+) => {
+  const {
+    leave_type_id,
+    reason,
+  } = leaveData;
+
+  const emp_id = Number(user.emp_id);
+  const leaveTypeId = Number(leave_type_id);
+
+  if (!Number.isInteger(emp_id) || emp_id <= 0) {
+    throw new Error("Invalid logged-in employee");
+  }
+
+  if (!Number.isInteger(leaveTypeId) || leaveTypeId <= 0) {
+    throw new Error("Invalid leave type");
+  }
+
+  const transaction = new sql.Transaction();
+  let transactionStarted = false;
+
+  try {
+    await transaction.begin(sql.ISOLATION_LEVEL.SERIALIZABLE);
+    transactionStarted = true;
+
+    const lockRequest = new sql.Request(transaction);
+    lockRequest.input("leave_request_id", sql.Int, leave_request_id);
+    const existingResult = await lockRequest.query(`
+      SELECT
+        lr.leave_request_id,
+        lr.emp_id,
+        lr.status,
+        lr.is_active
+      FROM LEAVE_Request lr WITH (UPDLOCK, HOLDLOCK)
+      WHERE lr.leave_request_id = @leave_request_id
+    `);
+
+    if (existingResult.recordset.length === 0) {
+      throw new Error("Leave request not found");
+    }
+
+    const existingRequest = existingResult.recordset[0];
+    if (Number(existingRequest.emp_id) !== emp_id) {
+      throw new Error("You can only edit your own leave requests");
+    }
+
+    if (existingRequest.status !== "Pending") {
+      throw new Error(
+        `Leave request cannot be edited because it is already ${existingRequest.status}`
+      );
+    }
+
+    if (!existingRequest.is_active) {
+      throw new Error("Leave request has already been deleted");
+    }
+
+    const dateSelection = resolveLeaveDateSelection(leaveData);
+    const normalizedStartDate = dateSelection.normalizedStartDate;
+    const normalizedEndDate = dateSelection.normalizedEndDate;
+    const durationMode = dateSelection.durationMode;
+    const dayType = dateSelection.dayType;
+    const halfDayPeriod =
+      dateSelection.dayType === "half_day"
+        ? dateSelection.halfDayPeriod
+        : null;
+
+    const firstLeaveYear = Number(normalizedStartDate.slice(0, 4));
+    const lastLeaveYear = Number(normalizedEndDate.slice(0, 4));
+    const holidayDates = await getActiveHolidayDates(
+      `${firstLeaveYear}-01-01`,
+      `${lastLeaveYear}-12-31`,
+      transaction
+    );
+
+    const { totalDays, yearlyDays } = calculateRequestedDaysBreakdown({
+      normalizedStartDate,
+      normalizedEndDate,
+      durationMode: dateSelection.durationMode,
+      dayType: dateSelection.dayType,
+      holidayDates
+    });
+
+    const leaveTypeRequest = new sql.Request(transaction);
+    leaveTypeRequest.input("leave_type_id", sql.Int, leaveTypeId);
+    const leaveTypeResult = await leaveTypeRequest.query(`
+      SELECT
+        leave_type_id,
+        leave_type_name,
+        leave_type_code,
+        max_days,
+        is_paid,
+        is_active
+      FROM LEAVE_LeaveType
+      WHERE leave_type_id = @leave_type_id
+    `);
+
+    if (leaveTypeResult.recordset.length === 0) {
+      throw new Error("Leave type not found");
+    }
+
+    const leaveType = leaveTypeResult.recordset[0];
+    if (!leaveType.is_active) {
+      throw new Error("Leave type is inactive");
+    }
+
+    await assertNoOverlappingLeaveRequest({
+      transaction,
+      emp_id,
+      start_date: normalizedStartDate,
+      end_date: normalizedEndDate,
+      exclude_leave_request_id: Number(leave_request_id),
+    });
+
+    if (!isNoPayLeaveType(leaveType)) {
+      for (const item of yearlyDays) {
+        const balance = await getLockedLeaveBalance(
+          transaction,
+          emp_id,
+          leaveTypeId,
+          item.leave_year
+        );
+
+        const pendingDays = await getPendingDaysForYear({
+          executor: transaction,
+          emp_id,
+          leave_type_id: leaveTypeId,
+          leave_year: item.leave_year,
+          holidayDates,
+          excludeRequestId: Number(leave_request_id),
+        });
+
+        const availableDays =
+          Number(balance.allocated_days || 0) +
+          Number(balance.carried_forward_days || 0) -
+          Number(balance.used_days || 0) -
+          pendingDays;
+
+        if (item.total_days > availableDays) {
+          throw new Error(
+            `Insufficient leave balance for ${item.leave_year}. ` +
+            `You have ${Math.max(0, availableDays)} days available, ` +
+            `but requested ${item.total_days} days.`
+          );
+        }
+      }
+    }
+
+    const updateRequest = new sql.Request(transaction);
+    updateRequest.input("leave_request_id", sql.Int, leave_request_id);
+    updateRequest.input("leave_type_id", sql.Int, leaveTypeId);
+    updateRequest.input("start_date", sql.Date, normalizedStartDate);
+    updateRequest.input("end_date", sql.Date, normalizedEndDate);
+    updateRequest.input("duration_mode", sql.VarChar(20), durationMode);
+    updateRequest.input("day_type", sql.VarChar(20), dayType);
+    updateRequest.input("half_day_period", sql.VarChar(20), halfDayPeriod);
+    updateRequest.input("total_days", sql.Decimal(5, 2), totalDays);
+    updateRequest.input("reason", sql.VarChar(500), reason || null);
+    const updateResult = await updateRequest.query(`
+      UPDATE LEAVE_Request
+      SET
+        leave_type_id = @leave_type_id,
+        start_date = @start_date,
+        end_date = @end_date,
+        duration_mode = @duration_mode,
+        day_type = @day_type,
+        half_day_period = @half_day_period,
+        total_days = @total_days,
+        reason = @reason,
+        updated_at = GETDATE()
+      OUTPUT
+        INSERTED.leave_request_id,
+        INSERTED.emp_id,
+        INSERTED.leave_type_id,
+        INSERTED.start_date,
+        INSERTED.end_date,
+        INSERTED.duration_mode,
+        INSERTED.day_type,
+        INSERTED.half_day_period,
+        INSERTED.total_days,
+        INSERTED.reason,
+        INSERTED.status,
+        INSERTED.action_by,
+        INSERTED.action_at,
+        INSERTED.comment,
+        INSERTED.created_at,
+        INSERTED.updated_at
+      WHERE leave_request_id = @leave_request_id
+        AND status = 'Pending'
+        AND is_active = 1
+    `);
+
+    if (updateResult.recordset.length !== 1) {
+      throw new Error("Leave request has already been processed");
+    }
+
+    const historyRequest = new sql.Request(transaction);
+    historyRequest.input("leave_request_id", sql.Int, leave_request_id);
+    historyRequest.input("action_by", sql.Int, emp_id);
+    historyRequest.input(
+      "comments",
+      sql.VarChar(500),
+      reason || "Leave request updated"
+    );
+    await historyRequest.query(`
+      INSERT INTO LEAVE_RequestHistory (
+        leave_request_id,
+        action,
+        action_by,
+        comments
+      )
+      VALUES (
+        @leave_request_id,
+        'Edited',
+        @action_by,
+        @comments
+      )
+    `);
+
+    await transaction.commit();
+    return updateResult.recordset[0];
+  } catch (error) {
+    if (transactionStarted) {
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error("Leave update rollback failed:", rollbackError);
       }
     }
 
@@ -658,12 +1239,17 @@ export const approveLeaveRequest = async (leave_request_id, user) => {
         lr.leave_type_id,
         lr.start_date,
         lr.end_date,
+        lr.total_days,
         lr.status,
-        lt.leave_type_code
+        lt.leave_type_name,
+        lt.leave_type_code,
+        lt.max_days,
+        lt.is_paid
       FROM LEAVE_Request lr
       INNER JOIN LEAVE_LeaveType lt
         ON lr.leave_type_id = lt.leave_type_id
       WHERE lr.leave_request_id = @leave_request_id
+        AND lr.is_active = 1
     `);
 
     if (initialResult.recordset.length === 0) {
@@ -688,17 +1274,28 @@ export const approveLeaveRequest = async (leave_request_id, user) => {
       transaction
     );
 
-    const { totalDays, yearlyDays } = calculateApprovalWorkingDays(
-      normalizedStartDate,
-      normalizedEndDate,
-      holidayDates
-    );
+    const storedTotalDays = Number(initialLeave.total_days);
+    const isStoredHalfDaySingleDate =
+      storedTotalDays === 0.5 &&
+      normalizedStartDate === normalizedEndDate;
 
-    const leaveTypeCode = String(initialLeave.leave_type_code ?? "")
-      .trim()
-      .toUpperCase();
+    const { totalDays, yearlyDays } = isStoredHalfDaySingleDate
+      ? calculateRequestedDaysBreakdown({
+          normalizedStartDate,
+          normalizedEndDate,
+          durationMode: "single_day",
+          dayType: "half_day",
+          holidayDates,
+        })
+      : calculateApprovalWorkingDays(
+          normalizedStartDate,
+          normalizedEndDate,
+          holidayDates
+        );
 
-    if (leaveTypeCode !== "NO_PAY") {
+    const skipBalanceForNoPay = isNoPayLeaveType(initialLeave);
+
+    if (!skipBalanceForNoPay) {
       // Check every year's balance before approval.
       for (const item of yearlyDays) {
         const balance = await getLockedLeaveBalance(
@@ -759,6 +1356,7 @@ export const approveLeaveRequest = async (leave_request_id, user) => {
       INNER JOIN EMP_Emp e
         ON lr.emp_id = e.emp_id
       WHERE lr.leave_request_id = @leave_request_id
+        AND lr.is_active = 1
     `);
 
     if (lockedResult.recordset.length === 0) {
@@ -822,6 +1420,9 @@ export const approveLeaveRequest = async (leave_request_id, user) => {
         INSERTED.leave_type_id,
         INSERTED.start_date,
         INSERTED.end_date,
+        INSERTED.duration_mode,
+        INSERTED.day_type,
+        INSERTED.half_day_period,
         INSERTED.total_days,
         INSERTED.reason,
         INSERTED.status,
@@ -832,6 +1433,7 @@ export const approveLeaveRequest = async (leave_request_id, user) => {
         INSERTED.updated_at
       WHERE leave_request_id = @leave_request_id
         AND status = 'Pending'
+        AND is_active = 1
     `);
 
     if (updateResult.recordset.length !== 1) {
@@ -876,7 +1478,7 @@ export const approveLeaveRequest = async (leave_request_id, user) => {
       )
     `);
 
-    if (leaveTypeCode !== "NO_PAY") {
+    if (!skipBalanceForNoPay) {
       // Deduct balance separately for each calendar year.
       for (const item of yearlyDays) {
         const balanceRequest = new sql.Request(transaction);
@@ -975,6 +1577,7 @@ export const rejectLeaveRequest = async (
       INNER JOIN EMP_Emp e
         ON lr.emp_id = e.emp_id
       WHERE lr.leave_request_id = @leave_request_id
+        AND lr.is_active = 1
     `);
 
     if (result.recordset.length === 0) {
@@ -1034,6 +1637,9 @@ export const rejectLeaveRequest = async (
         INSERTED.leave_type_id,
         INSERTED.start_date,
         INSERTED.end_date,
+        INSERTED.duration_mode,
+        INSERTED.day_type,
+        INSERTED.half_day_period,
         INSERTED.total_days,
         INSERTED.reason,
         INSERTED.status,
@@ -1044,6 +1650,7 @@ export const rejectLeaveRequest = async (
         INSERTED.updated_at
       WHERE leave_request_id = @leave_request_id
         AND status = 'Pending'
+        AND is_active = 1
     `);
 
     if (updateResult.recordset.length !== 1) {

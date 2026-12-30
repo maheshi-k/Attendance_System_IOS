@@ -19,10 +19,41 @@ function LeaveTypeForm({ leaveType, onClose, onSaved }: LeaveTypeFormProps) {
   const [saving, setSaving] = useState(false);
   const isEditMode = Boolean(leaveType);
 
+  const getErrorMessage = (error: unknown, fallbackMessage: string) => {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "response" in error &&
+      typeof error.response === "object" &&
+      error.response !== null &&
+      "data" in error.response &&
+      typeof error.response.data === "object" &&
+      error.response.data !== null
+    ) {
+      const { message, errors } = error.response.data as {
+        message?: unknown;
+        errors?: unknown;
+      };
+
+      if (Array.isArray(errors) && errors.length > 0) {
+        const firstError = errors.find((item) => typeof item === "string");
+        if (typeof firstError === "string" && firstError.trim()) {
+          return firstError;
+        }
+      }
+
+      if (typeof message === "string" && message.trim()) {
+        return message;
+      }
+    }
+
+    return fallbackMessage;
+  };
+
   const fields: CommonFormField[] = [
     {
       name: "leave_type_name",
-      label: "Leave Type Name",
+      label: "Leave Type Name *",
       type: "text",
       required: true,
       defaultValue: leaveType?.leave_type_name ?? "",
@@ -37,7 +68,7 @@ function LeaveTypeForm({ leaveType, onClose, onSaved }: LeaveTypeFormProps) {
     },
     {
       name: "max_days",
-      label: "Maximum Days",
+      label: "Maximum Days *",
       type: "number",
       required: true,
       min: 1,
@@ -58,26 +89,6 @@ function LeaveTypeForm({ leaveType, onClose, onSaved }: LeaveTypeFormProps) {
       type: "checkbox",
       defaultValue: leaveType?.is_paid ?? true,
     },
-    {
-      name: "carry_forward",
-      label: "Allow Carry Forward",
-      type: "checkbox",
-      defaultValue: leaveType?.carry_forward ?? false,
-    },
-    {
-      name: "carry_forward_days",
-      label: "Maximum Carry Forward Days",
-      type: "number",
-      required: true,
-      min: 0.01,
-      step: 0.01,
-      defaultValue: leaveType?.carry_forward_days ?? "",
-      placeholder: "Enter carry forward days",
-      visibleWhen: {
-        field: "carry_forward",
-        value: true,
-      },
-    },
     ...(!isEditMode
       ? [
           {
@@ -95,7 +106,6 @@ function LeaveTypeForm({ leaveType, onClose, onSaved }: LeaveTypeFormProps) {
 
     const form = new FormData(event.currentTarget);
 
-    const carryForward = form.has("carry_forward");
     const leaveTypeCode = String(form.get("leave_type_code") || "").trim();
 
     const payload = {
@@ -104,10 +114,8 @@ function LeaveTypeForm({ leaveType, onClose, onSaved }: LeaveTypeFormProps) {
       description: String(form.get("description") || "").trim(),
       max_days: Number(form.get("max_days")),
       is_paid: form.has("is_paid"),
-      carry_forward: carryForward,
-      carry_forward_days: carryForward
-        ? Number(form.get("carry_forward_days"))
-        : null,
+      carry_forward: false,
+      carry_forward_days: null,
     };
 
     if (!payload.leave_type_name) {
@@ -124,16 +132,6 @@ function LeaveTypeForm({ leaveType, onClose, onSaved }: LeaveTypeFormProps) {
 
     if (!Number.isFinite(payload.max_days) || payload.max_days <= 0) {
       toast.error("Maximum days must be greater than zero");
-      return;
-    }
-
-    if (
-      carryForward &&
-      (!payload.carry_forward_days ||
-        !Number.isFinite(payload.carry_forward_days) ||
-        payload.carry_forward_days <= 0)
-    ) {
-      toast.error("Please enter valid carry forward days.");
       return;
     }
 
@@ -163,9 +161,12 @@ function LeaveTypeForm({ leaveType, onClose, onSaved }: LeaveTypeFormProps) {
     } catch (error) {
       console.error("Failed to save leave type:", error);
       toast.error(
-        isEditMode
-          ? "Failed to update leave type."
-          : "Failed to add leave type.",
+        getErrorMessage(
+          error,
+          isEditMode
+            ? "Failed to update leave type."
+            : "Failed to add leave type.",
+        ),
       );
     } finally {
       setSaving(false);

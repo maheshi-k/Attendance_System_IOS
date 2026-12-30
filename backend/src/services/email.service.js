@@ -1,12 +1,53 @@
 import "dotenv/config";
-import { Resend } from "resend";
+import nodemailer from "nodemailer";
+import { buildLeaveRequestHtml, buildLeaveRequestText } from "./Email/leaveRequestEmail.js";
 
-const getResendClient = () => {
-  if (!process.env.RESEND_API_KEY) {
-    throw new Error("RESEND_API_KEY is not configured");
+const SMTP_HOST = process.env.EMAIL_HOST || "smtp-mail.outlook.com";
+const SMTP_PORT = Number(process.env.EMAIL_PORT || 587);
+const SMTP_SECURE = false;
+const SMTP_USER = process.env.EMAIL_USER || "support@clovatel.com";
+const SMTP_FROM =
+  process.env.EMAIL_FROM || "Attendance System <support@clovatel.com>";
+
+let smtpTransporter = null;
+let smtpVerificationPromise = null;
+
+const getSmtpTransporter = () => {
+  if (!process.env.EMAIL_PASS) {
+    throw new Error("EMAIL_PASS is not configured");
   }
 
-  return new Resend(process.env.RESEND_API_KEY);
+  if (!smtpTransporter) {
+    smtpTransporter = nodemailer.createTransport({
+      host: SMTP_HOST,
+      port: SMTP_PORT,
+      secure: SMTP_SECURE,
+      requireTLS: true,
+      auth: {
+        user: SMTP_USER,
+        pass: process.env.EMAIL_PASS,
+      },
+      tls: {
+        minVersion: "TLSv1.2",
+      },
+    });
+  }
+
+  return smtpTransporter;
+};
+
+const verifySmtpConnection = async () => {
+  if (!smtpVerificationPromise) {
+    smtpVerificationPromise = getSmtpTransporter()
+      .verify()
+      .then(() => true)
+      .catch((error) => {
+        smtpVerificationPromise = null;
+        throw error;
+      });
+  }
+
+  await smtpVerificationPromise;
 };
 
 const escapeHtml = (value = "") =>
@@ -39,32 +80,34 @@ export const sendEmail = async ({ to, subject, html, text }) => {
       throw new Error("Email HTML content is required");
     }
 
-    const emailData = {
-      from: process.env.EMAIL_FROM || "Attendance System <onboarding@resend.dev>",
+    await verifySmtpConnection();
+
+    const mailOptions = {
+      from: SMTP_FROM,
       to,
       subject,
       html,
     };
 
     if (text) {
-      emailData.text = text;
+      mailOptions.text = text;
     }
 
-    const { data, error } = await getResendClient().emails.send(emailData);
-
-    if (error) {
-      console.error("Resend email error:", error);
-      throw new Error(error.message || "Failed to send email");
-    }
+    const info = await getSmtpTransporter().sendMail(mailOptions);
 
     return {
       success: true,
-      id: data?.id,
+      id: info.messageId,
     };
   } catch (error) {
-    console.error("Email service error:", error);
+    console.error("Email service error:", {
+      message: error.message,
+      code: error.code,
+      command: error.command,
+      responseCode: error.responseCode,
+    });
 
-    throw error;
+    throw new Error(error.message || "Failed to send email");
   }
 };
 
@@ -91,4 +134,58 @@ export const sendPasswordResetEmail = async ({ to, firstName, resetUrl }) => {
     `,
     text: `Hi ${firstName || "there"},\n\nReset your Attendance System password here: ${resetUrl}\n\nThis link expires in 30 minutes and can be used only once. If you did not request this, you can safely ignore this email.`,
   });
+};
+
+export const sendLeaveRequestNotificationEmail = async ({
+  to,
+  supervisorName,
+  employeeName,
+  leaveTypeName,
+  startDate,
+  endDate,
+  totalDays,
+  reason,
+  leaveRequestId,
+}) => {
+  const attendanceAppUrl = String(process.env.ATTENDANCE_APP_URL ?? "").trim();
+  if (!attendanceAppUrl) {
+    throw new Error("ATTENDANCE_APP_URL is not configured");
+  }
+
+  const safeSupervisorName = escapeHtml(supervisorName || "Supervisor");
+  const safeEmployeeName = escapeHtml(employeeName || "Employee");
+  const safeLeaveTypeName = escapeHtml(leaveTypeName || "Leave");
+  const safeStartDate = escapeHtml(startDate || "");
+  const safeEndDate = escapeHtml(endDate || "");
+  const safeReason = escapeHtml(reason || "No reason provided");
+  const safeLeaveRequestId = escapeHtml(String(leaveRequestId || ""));
+  const safeTotalDays = escapeHtml(String(totalDays ?? ""));
+  const safeAttendanceAppUrl = escapeHtml(attendanceAppUrl);
+
+  return sendEmail({
+  to,
+  subject: `New leave request submitted by ${employeeName || "an employee"}`,
+  html: buildLeaveRequestHtml({
+    supervisorName: safeSupervisorName,
+    employeeName: safeEmployeeName,
+    leaveRequestId: safeLeaveRequestId,
+    leaveTypeName: safeLeaveTypeName,
+    startDate: safeStartDate,
+    endDate: safeEndDate,
+    totalDays: safeTotalDays,
+    reason: safeReason,
+    appUrl: safeAttendanceAppUrl,
+  }),
+  text: buildLeaveRequestText({
+    supervisorName,
+    employeeName,
+    leaveRequestId,
+    leaveTypeName,
+    startDate,
+    endDate,
+    totalDays,
+    reason,
+    appUrl: attendanceAppUrl,
+  }),
+});
 };

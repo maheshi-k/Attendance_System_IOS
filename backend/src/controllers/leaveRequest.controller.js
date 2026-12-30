@@ -5,10 +5,12 @@ import {
   getCurrentMonthLeaveSummary,
   getEmployeesOnLeaveToday,
   createLeaveRequest,
+  updateLeaveRequest,
+  deleteLeaveRequest,
   approveLeaveRequest,
   rejectLeaveRequest,
   getSupervisedEmployees,
-} from "../services/leaveRequest.service.js";
+} from "../services/leave/leaveRequest.service.js";
 
 export const getLeaveRequests = async (req, res) => {
   try {
@@ -150,6 +152,52 @@ export const addLeaveRequest = async (req, res) => {
     res.status(400).json({
       success: false,
       message: error.message || "Failed to create leave request",
+    });
+  }
+};
+
+export const editLeaveRequest = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const leaveRequest = await updateLeaveRequest(
+      id,
+      req.body,
+      req.user
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Leave request updated successfully",
+      data: leaveRequest,
+    });
+  } catch (error) {
+    console.error("Update leave request error:", error);
+
+    res.status(400).json({
+      success: false,
+      message: error.message || "Failed to update leave request",
+    });
+  }
+};
+
+export const removeLeaveRequest = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    const leaveRequest = await deleteLeaveRequest(id, req.user);
+
+    res.status(200).json({
+      success: true,
+      message: "Leave request deleted successfully",
+      data: leaveRequest,
+    });
+  } catch (error) {
+    console.error("Delete leave request error:", error);
+
+    res.status(400).json({
+      success: false,
+      message: error.message || "Failed to delete leave request",
     });
   }
 };

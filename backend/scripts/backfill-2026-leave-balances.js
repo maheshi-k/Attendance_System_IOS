@@ -1,6 +1,6 @@
 import dotenv from "dotenv";
 import { connectDB } from "../src/config/db.js";
-import { generateAnnualLeaveBalances } from "../src/services/annualLeaveAllocation.service.js";
+import { generateAnnualLeaveBalances } from "../src/services/leave/annualLeaveAllocation.service.js";
 
 dotenv.config();
 

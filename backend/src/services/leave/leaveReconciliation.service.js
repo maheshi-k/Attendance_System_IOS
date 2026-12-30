@@ -2,8 +2,10 @@ import sql from "mssql";
 
 import {
   calculateAnnualLeaveEntitlement,
+  calculateEmploymentBasedLeaveAllocation,
   calculateCasualLeaveEntitlement,
   calculateMedicalLeaveEntitlement,
+  validateProbationCasualMonthlyRate,
   validateJoiningDate,
   validateMedicalMaxDays,
 } from "./leaveAllocation.service.js";
@@ -17,6 +19,11 @@ export const SUPPORTED_AUTOMATIC_CODES = new Set([
   "CASUAL",
   "MEDICAL",
 ]);
+
+const getProbationCasualMonthlyRate = () =>
+  validateProbationCasualMonthlyRate(
+    process.env.PROBATION_CASUAL_LEAVE_PER_MONTH
+  );
 
 export const validateReferenceYears = (referenceYears) => {
   if (
@@ -472,6 +479,7 @@ const existingBalanceShape = (balance) => ({
 export const buildLeaveBalancePreview = ({
   employees,
   leaveTypes,
+  employmentHistories,
   balances,
   approvedRequests,
   pendingRequests,
@@ -484,6 +492,7 @@ export const buildLeaveBalancePreview = ({
     holidayDates instanceof Set ? holidayDates : new Set(holidayDates ?? []);
 
   const employeeList = employees ?? [];
+  const employmentHistoryList = employmentHistories ?? [];
   const balanceList = balances ?? [];
   const leaveTypeList = leaveTypes ?? [];
   const duplicateEmployeeIds = getDuplicateEmployeeIds(employeeList);
@@ -546,6 +555,25 @@ export const buildLeaveBalancePreview = ({
   const deduplicated = deduplicateRequests(allRequests);
   const employeeRows = [];
   const processedEmployeeIds = new Set();
+  const employmentHistoryByEmployee = new Map();
+
+  for (const history of employmentHistoryList) {
+    const employeeId = Number(history?.emp_id);
+    if (!Number.isInteger(employeeId) || employeeId <= 0) {
+      continue;
+    }
+
+    if (!employmentHistoryByEmployee.has(employeeId)) {
+      employmentHistoryByEmployee.set(employeeId, []);
+    }
+
+    employmentHistoryByEmployee.get(employeeId).push({
+      designation: history.designation,
+      employment_type: history.employment_type,
+      effective_from: history.effective_from,
+      effective_to: history.effective_to ?? null,
+    });
+  }
 
   for (const employee of employeeList) {
     const employeeId = Number(employee.emp_id);
@@ -574,6 +602,44 @@ export const buildLeaveBalancePreview = ({
     }
 
     const records = [];
+    const employeeEmploymentHistory =
+      employmentHistoryByEmployee.get(employeeId) ?? [];
+    const hasResolvableEmploymentHistory =
+      employeeEmploymentHistory.length > 0 &&
+      employeeEmploymentHistory.every(
+        (history) =>
+          history &&
+          (history.employment_type === "Probation" ||
+            history.employment_type === "Permanent")
+      );
+    const expectedAllocationsByYearAndCode = new Map();
+    const expectedAllocationErrorsByYear = new Map();
+
+    if (joiningValid && hasResolvableEmploymentHistory) {
+      for (const year of years) {
+        try {
+          const allocation =
+            calculateEmploymentBasedLeaveAllocation({
+              joiningDate,
+              employmentHistory: employeeEmploymentHistory,
+              targetYear: year,
+              leaveTypes: activeLeaveTypes,
+              evaluationDate: `${year}-12-31`,
+              probationCasualMonthlyRate:
+                getProbationCasualMonthlyRate(),
+            });
+
+          expectedAllocationsByYearAndCode.set(`${year}:ANNUAL`, toDecimal(allocation.annual_leave));
+          expectedAllocationsByYearAndCode.set(`${year}:CASUAL`, toDecimal(allocation.casual_leave));
+          expectedAllocationsByYearAndCode.set(`${year}:MEDICAL`, toDecimal(allocation.medical_leave));
+        } catch (error) {
+          expectedAllocationErrorsByYear.set(
+            year,
+            `Employment-history allocation failed: ${error.message}`
+          );
+        }
+      }
+    }
     const approvedUsageByKey = new Map();
     const pendingUsageByKey = new Map();
     const approvedReliabilityByKey = new Map();
@@ -726,25 +792,37 @@ export const buildLeaveBalancePreview = ({
         } else if (duplicateEmployeeIds.has(employeeId)) {
           action = "REVIEW_REQUIRED";
           reason = "Duplicate employee ID records require review.";
+        } else if (expectedAllocationErrorsByYear.has(year)) {
+          action = "REVIEW_REQUIRED";
+          reason = expectedAllocationErrorsByYear.get(year);
         } else {
           try {
-            if (code === "MEDICAL") {
-              validateMedicalMaxDays(leaveType.max_days);
-              expectedAllocation = calculateMedicalLeaveEntitlement(
-                joiningDate,
-                year,
-                leaveType.max_days
-              );
-            } else if (code === "ANNUAL") {
-              expectedAllocation = calculateAnnualLeaveEntitlement(
-                joiningDate,
-                year
-              );
+            const employmentBasedKey = `${year}:${code}`;
+            if (
+              hasResolvableEmploymentHistory &&
+              expectedAllocationsByYearAndCode.has(employmentBasedKey)
+            ) {
+              expectedAllocation =
+                expectedAllocationsByYearAndCode.get(employmentBasedKey);
             } else {
-              expectedAllocation = calculateCasualLeaveEntitlement(
-                joiningDate,
-                year
-              );
+              if (code === "MEDICAL") {
+                validateMedicalMaxDays(leaveType.max_days);
+                expectedAllocation = calculateMedicalLeaveEntitlement(
+                  joiningDate,
+                  year,
+                  leaveType.max_days
+                );
+              } else if (code === "ANNUAL") {
+                expectedAllocation = calculateAnnualLeaveEntitlement(
+                  joiningDate,
+                  year
+                );
+              } else {
+                expectedAllocation = calculateCasualLeaveEntitlement(
+                  joiningDate,
+                  year
+                );
+              }
             }
 
             const joiningYear = Number(joiningDate.slice(0, 4));
@@ -1131,9 +1209,22 @@ export const getLeaveBalancePreview = async (
       AND holiday_date <= DATEFROMPARTS(@year_2, 12, 31)
   `);
 
+  const employmentHistoryRequest = new sql.Request(transaction);
+  const employmentHistoryResult =
+    await employmentHistoryRequest.query(`
+      SELECT
+        emp_id,
+        designation,
+        employment_type,
+        CONVERT(VARCHAR(10), effective_from, 23) AS effective_from,
+        CONVERT(VARCHAR(10), effective_to, 23) AS effective_to
+      FROM EMP_DesignationHistory
+    `);
+
   return buildLeaveBalancePreview({
     employees: employeesResult.recordset,
     leaveTypes: leaveTypesResult.recordset,
+    employmentHistories: employmentHistoryResult.recordset,
     balances: balancesResult.recordset,
     approvedRequests: approvedResult.recordset,
     pendingRequests: pendingResult.recordset,

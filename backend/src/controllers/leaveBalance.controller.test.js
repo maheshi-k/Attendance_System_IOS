@@ -103,7 +103,19 @@ test("getAllEmployeesLeaveBalance returns actual employee balances", async () =>
         return { recordset: [] };
       }
 
+      if (query.includes("FROM LEAVE_LeaveType")) {
+        return { recordset: [] };
+      }
+
+      if (query.includes("FROM LEAVE_EmployeeBalance")) {
+        return { recordset: [] };
+      }
+
       if (query.includes("FROM LEAVE_Request")) {
+        return { recordset: [] };
+      }
+
+      if (query.includes("FROM EMP_DesignationHistory")) {
         return { recordset: [] };
       }
 
@@ -131,7 +143,7 @@ test("getAllEmployeesLeaveBalance returns actual employee balances", async () =>
     assert.equal(res.body.success, true);
     assert.equal(res.body.data.leave_year, 2026);
     assert.deepEqual(res.body.data.employees, []);
-    assert.equal(queries.length, 3);
+    assert.equal(queries.length, 7);
   } finally {
     sql.Request = originalRequest;
   }
@@ -153,7 +165,19 @@ test("getAllEmployeesLeaveBalance does not execute write SQL", async () => {
         return { recordset: [] };
       }
 
+      if (query.includes("FROM LEAVE_LeaveType")) {
+        return { recordset: [] };
+      }
+
+      if (query.includes("FROM LEAVE_EmployeeBalance")) {
+        return { recordset: [] };
+      }
+
       if (query.includes("FROM LEAVE_Request")) {
+        return { recordset: [] };
+      }
+
+      if (query.includes("FROM EMP_DesignationHistory")) {
         return { recordset: [] };
       }
 
@@ -178,7 +202,7 @@ test("getAllEmployeesLeaveBalance does not execute write SQL", async () => {
     await getAllEmployeesLeaveBalance(req, res);
 
     assert.equal(res.statusCode, 200);
-    assert.equal(queries.length, 3);
+    assert.equal(queries.length, 7);
 
     for (const query of queries) {
       assert.doesNotMatch(

@@ -11,7 +11,25 @@ SET
     carry_forward_days = NULL,
     updated_at = GETDATE();
 
-npm run migrate:leave-holidays
-
-  DROP INDEX UX_LEAVE_EmployeeBalance_Employee_Type_Year
+DROP INDEX UX_LEAVE_EmployeeBalance_Employee_Type_Year
 ON dbo.LEAVE_EmployeeBalance;
+
+ALTER TABLE dbo.LEAVE_Request
+ADD is_active BIT NOT NULL
+    CONSTRAINT DF_LEAVE_Request_is_active DEFAULT 1;
+
+//Backend Migration codes
+
+cd backend
+npm install
+
+# base + incremental migrations
+npm run migrate
+npm run migrate:password-reset
+npm run migrate:leave-holidays
+npm run seed:leave-holidays
+npm run migrate:leave-type-codes
+node migrations/006_add_employment_type_to_designation_history.js
+node migrations/007_migrate_employee_probation_status.js
+npm run migrate:leave-history-action
+npm run migrate:leave-request-duration

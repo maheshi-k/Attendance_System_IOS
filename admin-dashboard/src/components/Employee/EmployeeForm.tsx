@@ -68,6 +68,32 @@ const formatValidationMessage = (message: string) => {
   return formattedMessage;
 };
 
+const getEmploymentHistoryToastMessage = (
+  code?: string,
+  message?: string,
+) => {
+  if (code === "EMPLOYMENT_HISTORY_OVERLAP") {
+    return "Employment history periods overlap. Please adjust effective dates so periods do not overlap.";
+  }
+
+  if (
+    message?.startsWith("Employment history periods overlap") ||
+    message?.startsWith("Employment history effective_to precedes effective_from")
+  ) {
+    return "Employment history dates are invalid. Please ensure each period does not overlap and end date is not before start date.";
+  }
+
+  if (message?.startsWith("Invalid employment type at employment history")) {
+    return "Employment type is required for each designation history row.";
+  }
+
+  if (message?.startsWith("Invalid employment history")) {
+    return "One or more designation history dates are invalid. Please check and try again.";
+  }
+
+  return null;
+};
+
 function AddEmployee() {
   const navigate = useNavigate();
   const { id } = useParams();
@@ -246,6 +272,20 @@ function AddEmployee() {
       console.error("Error creating employee:", error);
 
       if (axios.isAxiosError(error)) {
+        const backendCode = error.response?.data?.code as string | undefined;
+        const backendMessage = error.response?.data?.message as
+          | string
+          | undefined;
+        const employmentHistoryErrorMessage =
+          getEmploymentHistoryToastMessage(
+            backendCode,
+            backendMessage,
+          );
+        if (employmentHistoryErrorMessage) {
+          toast.error(employmentHistoryErrorMessage);
+          return;
+        }
+
         const errors = error.response?.data?.errors;
 
         if (Array.isArray(errors) && errors.length > 0) {

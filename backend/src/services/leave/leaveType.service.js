@@ -103,8 +103,7 @@ export const createLeaveType = async (leaveTypeData) => {
     description,
     max_days,
     is_paid = true,
-    carry_forward = false,
-    carry_forward_days,
+    is_active = true,
   } = leaveTypeData;
 
   const leaveTypeCode = validateLeaveTypeCode(leave_type_code);
@@ -117,12 +116,9 @@ export const createLeaveType = async (leaveTypeData) => {
   request.input("description", sql.VarChar(255), description || null);
   request.input("max_days", sql.Decimal(5, 2), max_days);
   request.input("is_paid", sql.Bit, is_paid);
-  request.input("carry_forward", sql.Bit, carry_forward);
-  request.input(
-    "carry_forward_days",
-    sql.Decimal(5, 2),
-    carry_forward ? carry_forward_days : null
-  );
+  request.input("carry_forward", sql.Bit, false);
+  request.input("carry_forward_days", sql.Decimal(5, 2), null);
+  request.input("is_active", sql.Bit, is_active);
 
   const result = await request.query(`
     INSERT INTO LEAVE_LeaveType (
@@ -132,7 +128,8 @@ export const createLeaveType = async (leaveTypeData) => {
       max_days,
       is_paid,
       carry_forward,
-      carry_forward_days
+      carry_forward_days,
+      is_active
     )
     OUTPUT
       INSERTED.leave_type_id,
@@ -153,7 +150,8 @@ export const createLeaveType = async (leaveTypeData) => {
       @max_days,
       @is_paid,
       @carry_forward,
-      @carry_forward_days
+      @carry_forward_days,
+      @is_active
     )
   `);
 
@@ -167,8 +165,6 @@ export const updateLeaveType = async (leave_type_id, leaveTypeData) => {
     description,
     max_days,
     is_paid,
-    carry_forward,
-    carry_forward_days,
   } = leaveTypeData;
 
   const shouldUpdateCode = Object.prototype.hasOwnProperty.call(
@@ -197,12 +193,8 @@ export const updateLeaveType = async (leave_type_id, leaveTypeData) => {
   request.input("description", sql.VarChar(255), description || null);
   request.input("max_days", sql.Decimal(5, 2), max_days);
   request.input("is_paid", sql.Bit, is_paid);
-  request.input("carry_forward", sql.Bit, carry_forward);
-  request.input(
-    "carry_forward_days",
-    sql.Decimal(5, 2),
-    carry_forward ? carry_forward_days : null
-  );
+  request.input("carry_forward", sql.Bit, false);
+  request.input("carry_forward_days", sql.Decimal(5, 2), null);
 
   const result = await request.query(`
     UPDATE LEAVE_LeaveType
