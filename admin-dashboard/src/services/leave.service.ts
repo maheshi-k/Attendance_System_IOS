@@ -84,7 +84,9 @@ export const deleteLeaveRequest = async (leaveRequestId: number) => {
 };
 
 export const approveLeaveRequest = async (leaveRequestId: number) => {
-  const response = await api.patch(`/leaves/leave-requests/${leaveRequestId}/approve`);
+  const response = await api.patch(
+    `/leaves/leave-requests/${leaveRequestId}/approve`,
+  );
 
   return response.data.data;
 };
@@ -93,9 +95,12 @@ export const rejectLeaveRequest = async (
   leaveRequestId: number,
   comment: string,
 ) => {
-  const response = await api.patch(`/leaves/leave-requests/${leaveRequestId}/reject`, {
-    comment,
-  });
+  const response = await api.patch(
+    `/leaves/leave-requests/${leaveRequestId}/reject`,
+    {
+      comment,
+    },
+  );
 
   return response.data.data;
 };

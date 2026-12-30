@@ -6,7 +6,11 @@ import {
   getAvailableLeaveTypes,
   updateLeaveRequest,
 } from "../../services/leave.service";
-import type { LeaveType, LeaveRequest, MyLeaveBalance } from "../../types/leaves";
+import type {
+  LeaveType,
+  LeaveRequest,
+  MyLeaveBalance,
+} from "../../types/leaves";
 
 type LeaveRequestFormProps = {
   onClose: () => void;
@@ -148,7 +152,9 @@ function LeaveRequestForm({
         !isWithinAllowedWindow(dateRangeStartDate) ||
         !isWithinAllowedWindow(dateRangeEndDate)
       ) {
-        toast.error("Leave can only be requested from today up to 2 months ahead");
+        toast.error(
+          "Leave can only be requested from today up to 2 months ahead",
+        );
         return;
       }
     } else {
@@ -158,7 +164,9 @@ function LeaveRequestForm({
       }
 
       if (!isWithinAllowedWindow(singleDate)) {
-        toast.error("Leave can only be requested from today up to 2 months ahead");
+        toast.error(
+          "Leave can only be requested from today up to 2 months ahead",
+        );
         return;
       }
     }

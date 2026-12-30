@@ -116,7 +116,9 @@ function MyLeaveRequests() {
   const [fromDateFilter, setFromDateFilter] = useState("");
   const [toDateFilter, setToDateFilter] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const [deletingRequestId, setDeletingRequestId] = useState<number | null>(null);
+  const [deletingRequestId, setDeletingRequestId] = useState<number | null>(
+    null,
+  );
   const [summary, setSummary] = useState<MyLeaveSummary | null>(null);
 
   const rowsPerPage = 10;
@@ -256,9 +258,7 @@ function MyLeaveRequests() {
   const balanceCards = (summary?.balances ?? []).map((balance) => ({
     key: `leave-${balance.leave_type_id}`,
     label: balance.leave_type_name,
-    value: formatLeaveDays(
-      Math.max(0, Number(balance.available_days ?? 0)),
-    ),
+    value: formatLeaveDays(Math.max(0, Number(balance.available_days ?? 0))),
     unit: "Days Left",
     detail: `${formatLeaveDays(balance.allocated_days + balance.carried_forward_days)} allocated · ${formatLeaveDays(balance.used_days)} used · ${formatLeaveDays(balance.pending_days)} pending`,
     icon: CalendarCheck2,
@@ -490,7 +490,9 @@ function MyLeaveRequests() {
                               type="button"
                               aria-label={`Delete ${row.leave_type_name} leave request`}
                               onClick={() => void handleDeleteLeaveRequest(row)}
-                              disabled={deletingRequestId === row.leave_request_id}
+                              disabled={
+                                deletingRequestId === row.leave_request_id
+                              }
                               className="rounded-md border border-[#ead8d7] px-2 py-1 text-[11px] font-semibold text-[#b84d49] transition hover:bg-[#f9eceb] disabled:cursor-not-allowed disabled:border-[#eee6e6] disabled:text-[#c3a9a8] disabled:hover:bg-transparent"
                             >
                               <Trash2 size={15} />
